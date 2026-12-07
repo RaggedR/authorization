@@ -1,0 +1,437 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=2.6cm]{geometry}
+\usepackage{amsmath}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usepackage{fontspec}
+\usepackage{sectsty}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta,positioning,calc,backgrounds,fit}
+
+% ── palette ───────────────────────────────────────────────────────────
+\definecolor{ink}{HTML}{1a1a2e}
+\definecolor{mintc}{HTML}{0b6e4f}
+\definecolor{svc}{HTML}{14557a}
+\definecolor{agent}{HTML}{8a3324}
+\definecolor{soft}{HTML}{5a5a6e}
+\definecolor{rule}{HTML}{c9c9d4}
+\definecolor{box}{HTML}{f4f4f8}
+
+\color{ink}
+
+% ── typography ────────────────────────────────────────────────────────
+\setmainfont{Palatino}
+\newfontfamily\headfont{Helvetica Neue}
+\allsectionsfont{\headfont}
+\titleformat{\section}{\headfont\Large\bfseries\color{ink}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\headfont\large\bfseries\color{ink}}{\thesubsection}{0.6em}{}
+\titlespacing{\section}{0pt}{1.4em}{0.6em}
+
+\newcommand{\code}[1]{{\small\ttfamily #1}}
+\newcommand{\term}[1]{\textbf{#1}}
+
+% a crisp lead paragraph box
+\newcommand{\lead}[1]{%
+  \begin{center}\begin{minipage}{0.92\linewidth}
+  \setlength{\parskip}{0.4em}\itshape\color{soft}#1
+  \end{minipage}\end{center}\vspace{0.4em}}
+
+\setlist[itemize]{leftmargin=1.3em,itemsep=0.25em,topsep=0.3em}
+
+\begin{document}
+
+% ── title ─────────────────────────────────────────────────────────────
+\begin{center}
+{\headfont\bfseries\LARGE A Toy Authorization Server}\\[0.4em]
+{\headfont\large\color{soft}A mint, not a genie}\\[1.0em]
+{\color{soft}\small How scoped, signed, revocable tokens give autonomous agents a
+bounded identity\,---\,and what each piece would be in a real business}\\[0.6em]
+{\color{soft}\footnotesize 8 December 2026}
+\end{center}
+\vspace{0.6em}
+\hrule height 0.5pt
+\vspace{1.2em}
+
+\lead{An authorization server does not invent authority. It hands out the
+intersection of what was asked for, what the asker is registered for, and what policy
+permits\,---\,time-boxed and revocable. This document explains a small working
+implementation of that idea, why each part exists, and how every part maps onto a
+component you would recognise in a production system.}
+
+% ── 1. problem ────────────────────────────────────────────────────────
+\section{The problem it solves}
+
+Software increasingly acts on its own. An AI agent reads your mail, moves money between
+accounts, books calendar events\,---\,at machine speed, with no human watching each
+step. The old security question was ``is this \emph{user} allowed to do this?''. The new
+one is sharper: \emph{``is this non-human actor, acting right now on someone's behalf,
+allowed to do exactly this one thing, and can we prove afterwards who did what under
+whose authority?''}
+
+Three properties follow from having no human in the loop:
+
+\begin{itemize}
+  \item \term{Least privilege, enforced.} An agent that only needs to send one email
+  should not hold the power to empty a bank account. Authority must be scoped to the
+  task, not to the identity.
+  \item \term{Revocability.} If an agent misbehaves or a credential leaks, you need a
+  kill switch that works in seconds, not a password reset at leisure.
+  \item \term{Auditability.} Every action must answer, from one place, \emph{who did it,
+  under whose authority, with what reason, and were they allowed}.
+\end{itemize}
+
+An \term{authorization server} is the component that provides all three. It is the single
+place that mints credentials, so it is the single place to scope, time-box, and revoke
+them\,---\,and the single place that records why each one was issued.
+
+% ── 2. overview + diagram ─────────────────────────────────────────────
+\section{What the system does}
+
+A \term{mint} issues short-lived, cryptographically signed tokens. Each token names the
+one service it is for and the exact scopes it carries. A \term{service} that receives a
+token verifies it \emph{offline}\,---\,one signature check against the mint's published
+public key\,---\,and then allows or denies the action. No call back to the mint, no
+shared database. That single property is what keeps the whole system small: trust travels
+inside the token.
+
+\begin{center}
+\begin{tikzpicture}[
+  font=\small\sffamily,
+  box/.style={rounded corners=3pt,draw=rule,fill=box,inner sep=7pt,align=center,minimum height=1.0cm},
+  mint/.style={box,draw=mintc,text=mintc,very thick},
+  svc/.style={box,draw=svc,text=svc},
+  ag/.style={box,draw=agent,text=agent},
+  pub/.style={draw=rule,fill=white,inner sep=4pt,align=center,font=\scriptsize\ttfamily,rounded corners=2pt},
+  flow/.style={-{Stealth[length=2.2mm]},thick},
+  lab/.style={font=\scriptsize\sffamily\itshape,text=soft},
+]
+
+% three boxes, left to right: request -> issue -> present/verify
+\node[ag] (agent) {Agent\\{\scriptsize\itshape (lyra, teller, \ldots)}};
+\node[mint,right=3.6cm of agent] (mint) {Mint\\{\scriptsize private key}};
+\node[svc,right=3.6cm of mint] (service) {Service\\{\scriptsize public key only}};
+
+% published-files strip below the mint/service
+\node[pub,below=1.9cm of $(mint)!0.5!(service)$] (files)
+  {jwks.json \quad revoked.json\\{\itshape (published, read-only)}};
+
+% agent <-> mint: request up, token back
+\draw[flow,agent] ([yshift=2mm]agent.east) -- node[lab,above]{1. request}
+  node[lab,below]{client + scope} ([yshift=2mm]mint.west);
+\draw[flow,mintc] ([yshift=-3mm]mint.west) -- node[lab,below]{2. signed token} ([yshift=-3mm]agent.east);
+
+% agent -> service: present (arc above, clearing the mint); service -> agent: verdict (arc below)
+\draw[flow,agent] (agent.north) to[bend left=22]
+  node[lab,above]{3. present token (bearer)} (service.north);
+\draw[flow,svc] (service.south) to[bend left=22]
+  node[lab,below]{4. allow / 403} (agent.south);
+
+% mint publishes DOWN into the files; the service reads them (verify offline)
+\draw[flow,mintc,dashed] (mint.south) to[bend right=12]
+  node[lab,left,pos=0.55]{publish} (files.north west);
+\draw[flow,svc,dashed] (files.north east) to[bend right=12]
+  node[lab,right,pos=0.45]{verify offline} (service.south);
+
+\end{tikzpicture}
+\end{center}
+
+\noindent The dashed arrows are \emph{published artifacts}, not live calls: the mint
+writes its public key to \code{jwks.json} and its kill list to \code{revoked.json}; each
+service simply reads those files. The solid arrows are the request, the token, the
+action, and the verdict. Nothing but the token itself crosses between the agent and the
+service.
+
+On top of this sit two further ideas. \term{Attenuation}: an agent holding a token can
+ask the mint to trade it for a \emph{narrower} one to hand to a sub-agent\,---\,authority
+only ever shrinks down a delegation chain. And a \term{two-layer audit log}: one layer
+records \emph{what} happened, a second records \emph{why}, and the two are
+cross-checked so that any action taken without a recorded reason stands out.
+
+% ── 3. components ─────────────────────────────────────────────────────
+\section{The components}
+
+\subsection{The token library\,—\,the only cryptography}
+
+A token is a signed JSON Web Token (JWT) using the EdDSA / Ed25519 scheme. Its claims
+are deliberately spare:
+
+\begin{center}\small
+\begin{tabular}{@{}l l@{}}
+\toprule
+\code{iss} & who issued it (``mint'') \\
+\code{sub} & the acting client, e.g.\ \code{agent:lyra} \\
+\code{aud} & the \emph{one} service it is for\,---\,a mail token will not work on the ledger \\
+\code{scope} & the granted capabilities, e.g.\ \code{mail.send mail.read} \\
+\code{act} & on delegation, the actor chain: ``scribe acting under lyra'' \\
+\code{iat}, \code{exp} & issued-at and expiry (short\,---\,fifteen minutes) \\
+\code{jti} & a unique id, so a single token can be revoked \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The library does exactly one thing a service cannot do for itself: prove a
+token was signed by the mint's key. It signs, it verifies, it decodes. It deliberately
+does \emph{not} judge expiry, audience, or scope\,---\,those are the service's job. A
+valid signature means ``the mint said this'', never ``this is allowed''. Keeping
+authentication and authorization separate keeps each honest.
+
+\subsection{The mint\,—\,the authorization server}
+
+The mint holds the private signing key, the client registry, and the policy. Its central
+act is one line of logic, the heart of the whole system:
+\[
+  \text{granted} \;=\; \text{requested} \;\cap\; \text{registry[client]} \;\cap\;
+  \text{policy(client, request, context)}.
+\]
+The grant is the \term{intersection of three ceilings}. The \term{request} is what the
+agent asked for; the grant never exceeds it. The \term{registry} is the hard
+provisioning ceiling\,---\,a capability not listed for a client is unreachable, no matter
+what it asks. The \term{policy} is a dynamic ceiling that can clip a request based on
+context (in the toy, a money-transfer scope is permitted only within an amount limit).
+If nothing survives all three, the mint \emph{refuses}\,---\,it never issues an
+empty-but-valid token. And when a request is narrowed, the mint records \emph{which}
+ceiling removed what.
+
+The mint also trades tokens down (\code{token-exchange}) and kills them
+(\code{revoke}). It publishes its public key and its revocation list as files for the
+services to read.
+
+\subsection{The services\,—\,offline verification}
+
+Three resource services\,---\,\code{mail}, \code{calendar}, \code{ledger}\,---\,each hold
+only the mint's public key. When a token arrives, a service runs a fixed sequence:
+
+\begin{center}\small\ttfamily
+verify signature $\to$ check exp $\to$ check jti not revoked $\to$ check aud $\to$ check
+scope $\subseteq$ token.scope
+\end{center}
+
+\noindent Any failure is a \code{403} with a reason. The ledger is included on purpose:
+it is the ``money'' service, where the cost of getting scoping wrong is obvious. Note
+that even a \emph{read} needs a token\,---\,you cannot look at the mail without a token
+carrying \code{mail.read}. That is the domain's whole point.
+
+\subsection{The agents and their harness}
+
+An agent is a client that logs in to the mint for a token, then spends it at a service.
+Around each agent sits a \term{harness} that enforces two things the token model does not
+cover, and writes the audit trail. It checks a per-agent \term{registry} (an allowlist of
+commands the agent may even attempt\,---\,defence in depth, independent of the token), and
+it enforces that every state-changing action carries a non-empty \term{reason}. The
+reason is written to the second audit layer before the action runs.
+
+\subsection{The two-layer audit log}
+
+\begin{itemize}
+  \item \term{Layer 1, the audit log} records \emph{what} committed: every token issued,
+  every mutation performed. Append-only, each line carries a correlation id, and it never
+  records a reason.
+  \item \term{Layer 2, the intent log} records \emph{why}: the reason behind each action,
+  written by the harness, before the action, joined to Layer 1 by correlation id.
+\end{itemize}
+
+\term{Reconciliation} cross-checks the two into three findings. \emph{Matched}: a
+committed effect with a logged reason\,---\,the healthy case. \emph{Blocked}: a refusal (a
+clipped grant, a \code{403}) that never committed, and so is visible \emph{only} in Layer
+2. \emph{Alarm}: a committed effect with \emph{no} logged reason\,---\,which must never
+exist. The reason cannot simply be a column on the audit row. If it were, a rogue writer
+would fill it in. It has to come from a layer the rogue did not write to.
+
+% ── 4. real-world mapping ─────────────────────────────────────────────
+\section{Mapping onto a real business}
+
+Every piece of this toy is a stand-in for something a real system already has. The toy's
+value is that it strips those things down to their essential logic so you can see the
+mechanism, not the configuration.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{@{}>{\raggedright}p{3.5cm} >{\raggedright}p{5.2cm} p{5.2cm}@{}}
+\toprule
+\headfont\footnotesize In the toy & \headfont\footnotesize In a real system & \headfont\footnotesize Concretely \\
+\midrule
+The \term{mint} &
+An identity provider / token service &
+Okta, Auth0, Keycloak, AWS STS, HashiCorp Vault, Google STS \\
+
+A signed \term{token} &
+An OAuth\,2 access token (JWT) &
+A bearer token in an \code{Authorization} header \\
+
+\term{scopes} &
+IAM permissions / OAuth scopes &
+\code{s3:GetObject}, \code{mail.send}, a role's policy document \\
+
+the \term{registry} &
+Provisioning: roles, service accounts, app registrations &
+An IAM role's attached policies; what an app is \emph{allowed} to request \\
+
+the \term{policy} function &
+A policy decision point &
+Open Policy Agent (OPA), AWS IAM conditions, Cedar \\
+
+\term{token-exchange} &
+Delegation / impersonation &
+RFC\,8693 Token Exchange; GCP service-account impersonation; the \code{act} claim \\
+
+\code{jwks.json} &
+The published signing keys &
+An OIDC provider's \code{/.well-known/jwks.json} endpoint \\
+
+\code{revoked.json} &
+A revocation list &
+A CRL, a token-revocation endpoint, a short-TTL denylist \\
+
+offline verification &
+Stateless token validation at the edge &
+An API gateway or service validating a JWT with no auth-server round trip \\
+
+the \term{agents} &
+Workloads / service accounts &
+A microservice, a Lambda, an AI agent with its own identity \\
+
+the \term{harness} &
+A sidecar / policy-enforcement point &
+Envoy + OPA, a service mesh, an SDK middleware \\
+
+Layer 1 (audit log) &
+The system of record / audit trail &
+CloudTrail, a database's change log \\
+
+Layer 2 (intent log) &
+Structured application logging &
+Logs shipped to a SIEM: Splunk, Datadog, an ELK stack \\
+
+reconciliation &
+Audit / anomaly detection &
+A SIEM correlation rule: ``effect with no authorising event'' \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent A worked example. A customer-service AI agent needs to issue a refund. In the
+real system it authenticates to your identity provider (the mint), which checks the
+agent's service-account registration (the registry) and a policy (refunds under \$50,
+business hours only) and issues a short-lived JWT scoped to \code{refunds:create} for the
+payments API only (the audience). The payments gateway validates that JWT locally against
+the published keys (offline verification) and processes the refund, logging it to
+CloudTrail (Layer 1); the agent's framework logged \emph{why} it issued the refund to
+your SIEM (Layer 2). If the agent is later found to be looping, you revoke its token (the
+kill switch) and it stops within its short token lifetime. If a refund ever appears in
+CloudTrail with no matching decision in the SIEM, an alert fires (reconciliation). Every
+component of that story is in this toy, in a few hundred lines.
+
+% ── 5. design decisions ───────────────────────────────────────────────
+\section{Design decisions, and why}
+
+\subsection{Signed tokens, verified offline}
+The alternative is a session: the service calls the auth server on every request to ask
+``is this still valid?''. That is simpler to revoke but couples every service to the
+auth server's uptime and latency, and it does not scale. Signing moves trust into the
+token. A service needs only the public key and one signature check. The cost is that
+revocation is no longer instant\,---\,addressed below. This is the same trade modern
+systems make, and the reason stateless JWTs are everywhere.
+
+\subsection{The grant is an intersection, not a lookup}
+It would be easier to store, per client, a fixed set of scopes and hand them out. But
+that conflates three different questions: what the task needs (request), what the client
+is trusted with (registry), and what is permitted right now (policy). Making the grant
+their \emph{intersection} keeps them separate and composable, and it makes
+least-privilege the default: an agent that asks for one scope gets one scope, even if it
+is provisioned for ten. Mathematically the scopes form a meet-semilattice, and the grant
+is a greatest lower bound\,---\,which is why attenuation down a delegation chain is the
+same operation, and why authority can only ever descend.
+
+\subsection{Ed25519, not RSA or ECDSA}
+EdDSA signing is deterministic: no random nonce. The same claims under the same key
+produce the same signature, every time. Besides being faster and smaller, this makes the
+whole demo byte-for-byte reproducible\,---\,you can run it twice and diff the output,
+tokens included. A nonce-based scheme (ECDSA) would have made identical runs differ in
+every signature, quietly breaking that guarantee. A security property and a testability
+property, from one choice.
+
+\subsection{A command-line seam, not HTTP}
+The mint and the services are separate programs with separate key material; a token
+crosses between them as a string argument. We could have run real HTTP servers on
+\code{localhost} with \code{curl}-able endpoints\,---\,more obviously ``web''. But the
+property that matters is cryptographic, not transport: the verifier holds only the public
+key, the signer holds only the private key, and the token crosses as opaque bytes. That
+boundary is just as real across a command-line hop as across a socket. Choosing the
+command-line surface keeps the system deterministic and small, and lets the demo replay
+identically; HTTP would have added ports, async lifecycle, and non-determinism for no
+gain in what the toy is trying to teach. (In a real deployment the same code would sit
+behind HTTP; the decision logic would not change.)
+
+\subsection{Two logs, cross-checked, not one log with a reason column}
+The obvious design is a single audit row carrying both the effect and the reason. It
+fails the one threat that matters: a rogue actor who commits an effect can also write a
+plausible reason into the same row. Splitting \emph{what} from \emph{why} into two
+independently-written layers means an unauthorised effect has nowhere to forge its
+justification\,---\,it shows up as an effect with no matching intent. The split is the
+whole point; the asymmetry is the security.
+
+\subsection{Everything time-boxed and revocable}
+Short expiry (fifteen minutes) bounds the blast radius of any leaked token and keeps the
+revocation list tiny. Revocation handles the case where even fifteen minutes is too long.
+Together they mean a mistake is always self-healing on a short clock, and
+instantly-healing on demand.
+
+% ── 6. honest gap ─────────────────────────────────────────────────────
+\section{The gap between toy and production}
+
+A toy that hides its limitations teaches the wrong lesson. These are the places where
+this system is deliberately not production-ready, stated plainly:
+
+\begin{itemize}
+  \item \term{The transfer amount is not bound to the token.} Policy checks the amount
+  when the token is minted, but the service does not re-check it, so a token minted for a
+  small transfer could be reused for a larger one. Binding a parameter to a token needs
+  \emph{macaroon-style caveats}\,---\,a ``$\le N$'' rider the service re-verifies.
+  \item \term{Revocation is a published list, not a live check.} Services read a
+  \code{revoked.json} file, not a callback. This only scales because expiry is short, so
+  the list holds only not-yet-expired ids.
+  \item \term{Client authentication is a toy shared secret}, stored in plaintext. Real
+  systems use mutual TLS or workload attestation (SPIFFE/SPIRE) and never store a secret
+  in the clear.
+  \item \term{No key rotation, no vault, no OIDC identity layer, no consent screens, no
+  rate limiting, no multi-tenancy, no high availability.} Replay defence is only expiry
+  plus the token id\,---\,no nonce, no sender-constraining (DPoP).
+\end{itemize}
+
+\noindent Each of these is a well-understood production concern with a standard solution.
+The toy's job is to make the \emph{core} decision logic legible; these are the layers a
+real deployment adds around that core.
+
+% ── 7. trying it ──────────────────────────────────────────────────────
+\section{Trying it}
+
+\begin{center}\small
+\begin{minipage}{0.86\linewidth}
+\ttfamily\color{ink}
+deno task demo \quad\textcolor{soft}{\# six scenarios, both logs, reconciliation}\\
+deno task test \quad\textcolor{soft}{\# 51 tests}\\
+./verify.sh \quad\quad\textcolor{soft}{\# proves the demo replays byte-identically}
+\end{minipage}
+\end{center}
+
+\noindent The demo runs, in under a minute: a clean grant; a request refused at the
+provisioning ceiling; an agent asking for less than it could have; a token attenuated and
+handed to a sub-agent that can read but not send; a kill switch; an expiry. Then it prints
+both audit layers and the reconciliation that ties them together\,---\,and, as a coda,
+shows reconciliation catching an effect committed with no recorded reason.
+
+\vspace{1.4em}
+\hrule height 0.5pt
+\vspace{0.6em}
+\noindent{\footnotesize\color{soft} The mint issues the intersection of what was asked,
+what is provisioned, and what policy permits\,---\,signed, short-lived, revocable, and
+accountable. That sentence is the system. Everything above is the mechanism that makes it
+true.}
+
+\end{document}
