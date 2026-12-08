@@ -214,6 +214,36 @@ depends on the model self-citing rule 11. Harmless here (M-0018 was correct), bu
 output-signal gate is dodgeable by omission. Rule 11 is no longer provisional (n=1); the gate is
 earned (n=6).
 
+### F15. With enough data, REPAIRS is the weakest class — and it's a structure confusion
+The 32-matter run gave the first per-rule rates with real n. The stable picture:
+
+- **Rock-solid (100%):** bond law — rule 3 (n=8), 4 (n=3), 5 (n=3); jurisdiction — 1, 2;
+  distress-not-compensable — 13; balance of probabilities — 14.
+- **Weakest substantive class: REPAIRS** — rule 6 **50%** (n=4), rule 7 **33%** (n=3), rule 8
+  **50%** (n=4). Worse than rule 11 (67%). This did NOT stand out at small n; more data surfaced it.
+- Rent 9 (80%, n=10) / 10 (75%, n=8), compensation 12 (80%, n=5), rule 11 (67%, n=6) — middling.
+- Rule 15 (injection) 0%, but triaged away up front in production.
+
+**The repairs failure mode, characterized from the two misses:**
+- M-0002: `comply-repairs/$0` vs gt `comply-repairs/$150` — ordered the repair but **dropped the
+  compensation** (awarded $0; even cited rule 12 then awarded nothing).
+- M-0027: `pay-money/$210` vs gt `comply-repairs/$210` — got the compensation **amount** right but
+  **dropped the repair order** (chose pay-money instead of comply-repairs).
+
+Same underlying confusion both ways: the model cannot reliably represent **"order the repair AND
+pay compensation"** as one `comply-repairs` order carrying a non-zero amount. It does the comply
+and drops the money, or does the money and drops the comply. The `comply-repairs`-with-amount>0
+case is the awkward one.
+
+**Candidate fix (structural, like F2 — proposed, NOT yet applied):** our schema *does* support it
+(a `comply-repairs` order can carry an amount; `orderDescription` renders "carry out the repairs
+AND pay $X"). The model just misuses the encoding. A prompt clarification — "a repairs order is
+`comply-repairs` and MAY carry a compensation amount; use `pay-money` only when there is no repair
+to order" — is justified by the *schema*, not the answer key, so it is closer to F2 (fixing an
+expressible-but-unclear encoding) than to teaching-to-the-test. BUT it nudges scored matters
+directly, so without a held-out split it risks overfitting. Decision deferred to Robin; if applied,
+validate live like F2 and watch whether repairs improves WITHOUT other rules regressing.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
