@@ -61,6 +61,10 @@ export interface GroundTruth {
   readonly amount: number;
   /** Why this is the correct answer — for explaining a score, not for the Member. */
   readonly rationale: string;
+  /** The rule numbers a correct decision should cite (the points of law this matter turns on).
+   *  Used by the law-eval to prove coverage (every rule exercised by ≥1 matter) and to measure
+   *  citation recall. Every id must exist in policy/rules.ts (guarded by the eval's tests). */
+  readonly expectedRules: readonly number[];
 }
 
 /**

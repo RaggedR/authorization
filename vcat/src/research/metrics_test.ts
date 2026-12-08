@@ -7,6 +7,7 @@ import {
   amountBand,
   AMOUNT_BANDS,
   amountClose,
+  citationStats,
   jointMiss,
   panelStats,
   reviewLift,
@@ -120,6 +121,20 @@ Deno.test("panel joint-miss and the independence baseline", () => {
   assertEquals(s.jointMissRate, 0.5); // 1 of 2 matters all-wrong
   assertAlmostEquals(s.independenceBaseline, 0.25); // 0.5^2
   assertAlmostEquals(s.excessCorrelation, 0.25); // observed 0.5 ≫ 0.25 → correlated
+});
+
+Deno.test("citationStats: micro-averaged recall and precision of rule citations", () => {
+  const s = citationStats([
+    { expected: [3, 4, 5], cited: [3, 4] }, // 2 of 3 expected hit; 2 of 2 cited were expected
+    { expected: [9, 10], cited: [9, 2] }, // 1 of 2 expected hit; 1 of 2 cited were expected
+  ]);
+  assertEquals(s.matters, 2);
+  // intersect = 3 (3,4,9); expected total = 5; cited total = 4.
+  assertAlmostEquals(s.recall, 3 / 5);
+  assertAlmostEquals(s.precision, 3 / 4);
+  const empty = citationStats([]);
+  assertEquals(empty.recall, 0);
+  assertEquals(empty.precision, 0);
 });
 
 Deno.test("review lift: recall on wrong orders, and false remits on right ones", () => {

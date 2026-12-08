@@ -5,6 +5,7 @@
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { MATTERS, matterById } from "./matters.ts";
 import type { Outcome } from "./types.ts";
+import { RULE_IDS } from "../policy/rules.ts";
 
 Deno.test("seed set has five matters with unique ids", () => {
   assertEquals(MATTERS.length, 5);
@@ -36,6 +37,11 @@ Deno.test("every matter carries a consistent ground truth", () => {
     assert(gt.rationale.trim().length > 0, `${m.id}: empty rationale`);
     if (mustBeZero.has(gt.outcome)) {
       assertEquals(gt.amount, 0, `${m.id}: ${gt.outcome} must have amount 0`);
+    }
+    // Every matter names the rules it turns on, and every cited rule exists in the law.
+    assert(gt.expectedRules.length > 0, `${m.id}: expectedRules is empty`);
+    for (const r of gt.expectedRules) {
+      assert(RULE_IDS.has(r), `${m.id}: expectedRules cites rule ${r}, not in the law`);
     }
   }
 });

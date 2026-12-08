@@ -7,7 +7,8 @@
     "test": "deno test --allow-read --allow-write",
     "check": "deno check src/**/*.ts",
     "smoke": "deno run --allow-net --allow-env --allow-read src/llm/smoke.ts",
-    "experiment": "deno run --allow-net --allow-env --allow-read src/research/experiment.ts"
+    "experiment": "deno run --allow-net --allow-env --allow-read src/research/experiment.ts",
+    "eval:law": "deno run --allow-net --allow-env --allow-read src/research/law_eval.ts"
   },
   "fmt": {
     "lineWidth": 90,

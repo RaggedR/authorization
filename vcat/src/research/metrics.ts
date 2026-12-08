@@ -113,6 +113,44 @@ export function stratify(
     .sort((a, b) => rank(a.key) - rank(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+// ── rule citations (did the model apply the right points of law?) ──────
+//
+// Accuracy asks "was the outcome+amount right?". Citation asks the orthogonal question "did
+// the model reason from the rules this matter actually turns on?" — a decision can be right
+// for the wrong reasons, or wrong while citing the right rules. Measuring both separates the
+// law from the luck. (Per-rule ACCURACY needs no new function — label each Scored by the
+// matter's expected rules and reuse stratify().)
+
+export interface Citation {
+  readonly expected: readonly number[]; // the rules a correct decision should cite
+  readonly cited: readonly number[]; // the rules the model actually cited
+}
+
+export interface CitationStats {
+  readonly matters: number;
+  readonly recall: number; // of the rules that SHOULD be cited, the fraction the model cited
+  readonly precision: number; // of the rules the model cited, the fraction that were expected
+}
+
+/** Micro-averaged citation recall and precision over a set of matters — pooled across all
+ *  expected/cited rule mentions, so a matter that turns on more rules weighs proportionally.
+ *  Recall is the headline: low recall means the model reaches answers without the law. */
+export function citationStats(cs: readonly Citation[]): CitationStats {
+  let intersect = 0, expected = 0, cited = 0;
+  for (const c of cs) {
+    const want = new Set(c.expected);
+    const got = new Set(c.cited);
+    for (const r of want) if (got.has(r)) intersect++;
+    expected += want.size;
+    cited += got.size;
+  }
+  return {
+    matters: cs.length,
+    recall: expected === 0 ? 0 : intersect / expected,
+    precision: cited === 0 ? 0 : intersect / cited,
+  };
+}
+
 // ── panel correlated failure ──────────────────────────────────────────
 
 /** One matter judged by a panel: whether each member got it right. */
