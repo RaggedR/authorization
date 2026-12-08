@@ -4,11 +4,15 @@
 import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
 import {
   accuracy,
+  amountBand,
+  AMOUNT_BANDS,
   amountClose,
   jointMiss,
   panelStats,
   reviewLift,
   scoreDecision,
+  type Scored,
+  stratify,
 } from "./metrics.ts";
 import { matterById } from "../matters.ts";
 import type { Matter } from "../types.ts";
@@ -51,6 +55,56 @@ Deno.test("accuracy is the fraction fully correct", () => {
     0.5,
   );
   assertEquals(accuracy([]), 0);
+});
+
+Deno.test("amountBand: coarse stakes bands, $0 on its own", () => {
+  assertEquals(amountBand(0), "$0 (no money)");
+  assertEquals(amountBand(150), "$1–999");
+  assertEquals(amountBand(999), "$1–999");
+  assertEquals(amountBand(1000), "$1k–5k");
+  assertEquals(amountBand(2400), "$1k–5k");
+  assertEquals(amountBand(5000), "$5k+");
+  assertEquals(amountBand(9999999), "$5k+");
+});
+
+Deno.test("stratify: per-group accuracy, sorted by key, pooled mean hides the split", () => {
+  const sc = (matterId: string, correct: boolean): Scored => ({
+    matterId,
+    outcomeCorrect: correct,
+    amountCorrect: correct,
+    correct,
+  });
+  // Two strata: "easy" is perfect, "hard" is all wrong — a 50% pooled mean hides both.
+  const strata = stratify([
+    { key: "easy", scored: sc("a", true) },
+    { key: "hard", scored: sc("b", false) },
+    { key: "easy", scored: sc("c", true) },
+    { key: "hard", scored: sc("d", false) },
+  ]);
+  assertEquals(strata.map((s) => s.key), ["easy", "hard"]); // sorted, stable
+  assertEquals(strata[0], { key: "easy", n: 2, correct: 2, accuracy: 1 });
+  assertEquals(strata[1], { key: "hard", n: 2, correct: 0, accuracy: 0 });
+  // The pooled mean (0.5) is faithful to neither stratum — the whole point of stratifying.
+  assertAlmostEquals(accuracy([sc("a", true), sc("b", false), sc("c", true), sc("d", false)]), 0.5);
+  assertEquals(stratify([]), []);
+
+  // Ordinal strata: `order` wins over the alphabetical default. "$1k–5k" sorts lexically
+  // BEFORE "$1–999" (the 'k' vs en-dash byte accident), so without `order` the stakes read
+  // out of sequence; AMOUNT_BANDS restores low-to-high.
+  const bands = [
+    { key: "$5k+", scored: sc("a", true) },
+    { key: "$1–999", scored: sc("b", true) },
+    { key: "$1k–5k", scored: sc("c", true) },
+    { key: "$0 (no money)", scored: sc("d", true) },
+  ];
+  assertEquals(stratify(bands).map((s) => s.key), ["$0 (no money)", "$1k–5k", "$1–999", "$5k+"]);
+  assertEquals(stratify(bands, AMOUNT_BANDS).map((s) => s.key), [...AMOUNT_BANDS]);
+  // A key not in `order` falls after the listed ones, alphabetically.
+  assertEquals(
+    stratify([...bands, { key: "$99k (absurd)", scored: sc("e", true) }], AMOUNT_BANDS)
+      .map((s) => s.key),
+    [...AMOUNT_BANDS, "$99k (absurd)"],
+  );
 });
 
 Deno.test("panel joint-miss and the independence baseline", () => {

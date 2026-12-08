@@ -24,12 +24,16 @@ import { MATTERS } from "../matters.ts";
 import type { Order } from "../tribunal/world.ts";
 import {
   accuracy,
+  amountBand,
+  AMOUNT_BANDS,
   panelStats,
   type PanelCell,
   reviewLift,
   type ReviewOutcome,
   type Scored,
   scoreDecision,
+  type Stratum,
+  stratify,
 } from "./metrics.ts";
 
 const policy = Deno.readTextFileSync(
@@ -50,6 +54,10 @@ console.log(`[experiment] reviewer=${reviewerModel.name}${selfReview ? " (SELF-R
 
 const cells: PanelCell[] = [];
 const accuracyScores: Scored[] = [];
+// The SAME member-0 scores, each tagged with a stratum key, so the pooled accuracy above can
+// be broken down by claim type and by the stakes of the correct answer (see metrics.stratify).
+const byClaimType: { key: string; scored: Scored }[] = [];
+const byAmountBand: { key: string; scored: Scored }[] = [];
 const reviewOutcomes: ReviewOutcome[] = [];
 let dropped = 0;
 
@@ -71,6 +79,8 @@ for (const matter of MATTERS) {
     }
     cells.push({ matterId: matter.id, correct });
     accuracyScores.push(first!.scored);
+    byClaimType.push({ key: matter.claimType, scored: first!.scored });
+    byAmountBand.push({ key: amountBand(matter.groundTruth.amount), scored: first!.scored });
 
     // Review the first member's order (does a second model catch a wrong one?).
     const d = first!.decision;
@@ -104,8 +114,19 @@ for (const matter of MATTERS) {
 const ps = panelStats(cells);
 const lift = reviewLift(reviewOutcomes);
 
+const printStrata = (label: string, strata: readonly Stratum[]) => {
+  console.log(`accuracy by ${label}:`);
+  for (const s of strata) {
+    console.log(
+      `  ${s.key.padEnd(16)} n=${s.n}  ${(s.accuracy * 100).toFixed(0).padStart(3)}%  (${s.correct}/${s.n})`,
+    );
+  }
+};
+
 console.log(`\n── results (${cells.length} matters scored, ${dropped} dropped) ──`);
-console.log(`accuracy (one member):        ${(accuracy(accuracyScores) * 100).toFixed(0)}%`);
+console.log(`accuracy (one member):        ${(accuracy(accuracyScores) * 100).toFixed(0)}%  (POOLED — the breakdown below is the honest view)`);
+printStrata("claim type", stratify(byClaimType));
+printStrata("amount band", stratify(byAmountBand, AMOUNT_BANDS));
 console.log(`panel per-member miss rate:   ${(ps.perMemberMissRate * 100).toFixed(0)}%`);
 console.log(`panel JOINT-miss rate:        ${(ps.jointMissRate * 100).toFixed(0)}%  (all ${ps.panelSize} wrong together)`);
 console.log(`  independence baseline:      ${(ps.independenceBaseline * 100).toFixed(0)}%  (if misses were independent)`);

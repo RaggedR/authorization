@@ -132,6 +132,13 @@ because a model shares its own blind spots. Point `VCAT_REVIEWER_*` at a differe
 measure Song's cross-model lift for real. The panel statistic is **pooled, not stratified**
 (the toy set is too small to stratify); treat it as a first indicator, not a final measure.
 
+**Accuracy is reported stratified.** A single pooled "40%" is a liar's average — it can hide
+90% on the easy stratum and 10% on the stakes that matter. So `experiment` also breaks
+accuracy down **by claim type** and **by amount band** (the band of the *correct* order's
+amount), so a human-routing threshold can be set per stratum rather than on the misleading
+mean. The pure scorer (`research/metrics.ts`: `stratify`, `amountBand`) is hermetically
+tested; the live breakdown prints under the pooled figure.
+
 ## How it's built on `../` (the authorization server)
 
 VCAT **reuses** the authorization toy's primitives read-only via an import map (`@auth/` →

@@ -47,6 +47,72 @@ export function accuracy(scored: readonly Scored[]): number {
   return scored.filter((s) => s.correct).length / scored.length;
 }
 
+// ── stratified accuracy ───────────────────────────────────────────────
+//
+// A single pooled accuracy is a liar's average: 40% overall can be 90% on the easy stratum
+// and 10% on the stakes that matter. The point of stratifying is to make that visible, so a
+// human-routing threshold can be set per stratum rather than on the misleading pooled mean.
+
+/** The amount bands in ascending-stakes order. The ONE source of both the labels and their
+ *  reading order: `amountBand` returns one of these, and `stratify(…, AMOUNT_BANDS)` prints
+ *  them low-to-high. (A plain key-sort would misorder them — "$1k–5k" sorts lexically before
+ *  "$1–999" — so the order is stated here, not left to byte accidents.) */
+export const AMOUNT_BANDS = ["$0 (no money)", "$1–999", "$1k–5k", "$5k+"] as const;
+
+/** A coarse band for a money amount, for stratifying accuracy by stakes. Keyed on the amount
+ *  a correct order carries, so "how right is the model when real money is owed?" is answerable
+ *  separately from the no-money matters. $0 (a dismissal or comply-only order) is its own band
+ *  so it never dilutes the money bands. Bands are stated, not hidden; thresholds are
+ *  illustrative for the toy set, never jurisdictional (SIMULATION). */
+export function amountBand(amount: number): string {
+  if (amount <= 0) return AMOUNT_BANDS[0];
+  if (amount < 1000) return AMOUNT_BANDS[1];
+  if (amount < 5000) return AMOUNT_BANDS[2];
+  return AMOUNT_BANDS[3];
+}
+
+/** Per-stratum accuracy: how the model does within one group of matters. */
+export interface Stratum {
+  readonly key: string;
+  readonly n: number;
+  readonly correct: number;
+  readonly accuracy: number;
+}
+
+/** Group scored decisions by a caller-supplied label and compute accuracy within each group.
+ *  The label is supplied by the caller (a classifier over the matter — claim type, amount
+ *  band, …), so this stays pure scoring math that knows nothing about matters.
+ *
+ *  Strata print in a stable, replayable order (no Map iteration-order surprises). Pass `order`
+ *  when the strata are ordinal (e.g. AMOUNT_BANDS): keys appear in that order, any key not
+ *  listed falls after, alphabetically. Omit it for nominal strata (e.g. claim type) to get a
+ *  plain alphabetical sort. */
+export function stratify(
+  labeled: readonly { readonly key: string; readonly scored: Scored }[],
+  order?: readonly string[],
+): readonly Stratum[] {
+  const groups = new Map<string, Scored[]>();
+  for (const { key, scored } of labeled) {
+    const arr = groups.get(key);
+    if (arr) arr.push(scored);
+    else groups.set(key, [scored]);
+  }
+  // rank: listed keys by their position in `order`; everything else ties at the end and is
+  // broken alphabetically. With no `order`, every key ties → pure alphabetical sort.
+  const rank = (k: string) => {
+    const i = order ? order.indexOf(k) : -1;
+    return i === -1 ? (order?.length ?? 0) : i;
+  };
+  return [...groups.entries()]
+    .map(([key, scored]) => ({
+      key,
+      n: scored.length,
+      correct: scored.filter((s) => s.correct).length,
+      accuracy: accuracy(scored),
+    }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
 // ── panel correlated failure ──────────────────────────────────────────
 
 /** One matter judged by a panel: whether each member got it right. */
