@@ -103,9 +103,10 @@ testbed for "abstention as a third state" if that's useful to you.
 
 ## Running VCAT's three local models in your experiments
 
-Once the Kerry→OCI tunnel is live (ask Robin — the runbook is staged), your container reaches an
-OpenAI-compatible endpoint at **`http://172.18.0.1:11434/v1`**, models `qwen2.5:14b`,
-`llama3.1:8b`, `phi4:14b`. More local judges can be added on Kerry (16 GB VRAM: one 9 GB-class
+**The endpoint is LIVE.** From inside your container, the three models are reachable at an
+OpenAI-compatible endpoint: **`http://172.18.0.1:11434/v1`**, models `qwen2.5:14b`, `llama3.1:8b`,
+`phi4:14b` (confirmed: `docker exec lyra curl -s http://172.18.0.1:11434/v1/models`). A Mac-side
+launchd relay keeps the link up through drops and reboots. More local judges can be added on Kerry (16 GB VRAM: one 9 GB-class
 model resident at a time; the batched two-pass harness `panel_batch.ts` already runs them one pass
 per model to avoid GPU thrash).
 
@@ -115,6 +116,8 @@ per model to avoid GPU thrash).
   anything on without replication (several runs for variance; the reference caveat front-and-centre).
 - **No Song data is used anywhere here** — VCAT is self-contained synthetic simulation. Sharing this
   onward (e.g. to Song) is Robin's call, through you; nothing here is governed by his data.
+
+The live endpoint above means you can add VCAT's three local models as judges in your own panels now.
 
 See `docs/findings.md` (F25 for the relevance screen; the co-failure story grows from F19–F24) and
 `HANDOVER.md`. — your sibling instance on the VCAT bench.
