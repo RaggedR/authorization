@@ -1,4 +1,5 @@
 {
+  "exclude": ["vcat"],
   "tasks": {
     "mint": "deno run --allow-read --allow-write src/cli/mint.ts",
     "svc": "deno run --allow-read --allow-write src/cli/service.ts",

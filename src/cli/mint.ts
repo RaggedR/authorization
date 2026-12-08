@@ -11,7 +11,7 @@
 
 import { render, type Format } from "./format.ts";
 import { fromClaim, toClaim } from "../token/scope.ts";
-import { isExpired, signToken, verifyToken } from "../token/jwt.ts";
+import { type Claims, isExpired, signToken, verifyToken } from "../token/jwt.ts";
 import { demoKeypair, type KeyPair, publishJwks } from "../token/keypair.ts";
 import { type Clock, type IdSource, realClock, realIds } from "../log/ids.ts";
 import { fileShipLog, type ShipLogEntry } from "../log/shiplog.ts";
@@ -84,6 +84,11 @@ export interface MintDeps {
   readonly clock: Clock;
   readonly keypair: KeyPair;
   readonly registry: ClientRegistry;
+  /** OPTIONAL numeric-caveat stamp: given the claims the gate produced, return a `cap` to
+   *  bind into the token (macaroon-style — jwt.ts `cap`). Default undefined leaves every
+   *  base-toy token byte-identical; the vcat tribunal subproject injects a per-member
+   *  jurisdiction here. Applies to `token` and `token-exchange` alike (one signing path). */
+  readonly capFor?: (claims: Claims) => number | undefined;
 }
 
 // ── dispatch ──────────────────────────────────────────────────────────
@@ -100,31 +105,38 @@ export async function run(argv: string[], deps: MintDeps): Promise<{ value: unkn
   // token back. The correlation id (from --corr, or minted) joins this to the agent's
   // intent-log (Layer 2). Shared by `token` and `token-exchange`.
   const commitIssue = async (command: string, effect: IssueEffect) => {
+    // Optional numeric caveat: stamp a `cap` into the claims before signing, if the
+    // injected hook supplies one for these claims. Absent ⇒ claims (and the signed token)
+    // are exactly the gate's output — the base toy's determinism contract is untouched.
+    const cap = deps.capFor?.(effect.claims);
+    const claims: Claims = cap !== undefined ? { ...effect.claims, cap } : effect.claims;
     const newState = applyEffect(state, effect);
     saveMint(statePath, newState);
     publishJwksFile(jwksPath, await publishJwks(deps.keypair));
-    const token = await signToken(deps.keypair, effect.claims);
+    const token = await signToken(deps.keypair, claims);
     const correlationId = str(flags, "corr") ?? deps.ids.next();
+    const effectLog: Record<string, unknown> = {
+      sub: effect.claims.sub,
+      aud: effect.claims.aud,
+      scope: effect.claims.scope,
+      jti: effect.claims.jti,
+      clippedByRegistry: toClaim(effect.clipping.byRegistry),
+      clippedByPolicy: toClaim(effect.clipping.byPolicy),
+    };
+    if (cap !== undefined) effectLog.cap = cap; // recorded only when present (byte-identity)
     const entry: ShipLogEntry = {
       id: deps.ids.next(),
       ts: deps.clock.now(),
       actor: "mint",
       command,
-      effect: {
-        sub: effect.claims.sub,
-        aud: effect.claims.aud,
-        scope: effect.claims.scope,
-        jti: effect.claims.jti,
-        clippedByRegistry: toClaim(effect.clipping.byRegistry),
-        clippedByPolicy: toClaim(effect.clipping.byPolicy),
-      },
+      effect: effectLog,
       correlation_id: correlationId,
     };
     fileShipLog(shiplogPath).append(entry);
     return {
       value: {
         token,
-        claims: effect.claims,
+        claims,
         correlation_id: correlationId,
         clipping: {
           byRegistry: toClaim(effect.clipping.byRegistry),

@@ -24,6 +24,10 @@ export interface Claims {
   readonly iat: number; // issued-at, epoch seconds
   readonly exp: number; // expiry, epoch seconds
   readonly jti: string; // unique id, for revocation
+  readonly cap?: number; // OPTIONAL numeric caveat: a ≤N rider a service re-verifies at
+  // use time (macaroon-style). The base toy's OUT OF SCOPE note calls this out as the way
+  // to bind an amount to a token; vcat (the tribunal subproject) uses it to cap an order's
+  // dollar amount. Absent on every base-toy token, so those tokens are byte-identical.
   readonly act?: ActorChain; // delegation chain (token-exchange only)
 }
 
@@ -67,6 +71,9 @@ function canonicalPayload(c: Claims): string {
     exp: c.exp,
     jti: c.jti,
   };
+  // Optional fields are appended only when present, in a FIXED order, so a token that
+  // uses none of them is byte-identical to a base-toy token (the determinism contract).
+  if (typeof c.cap === "number") ordered.cap = c.cap;
   if (c.act) ordered.act = c.act;
   return JSON.stringify(ordered);
 }
