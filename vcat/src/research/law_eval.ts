@@ -17,6 +17,7 @@
 import { configFromEnv, modelClient } from "../llm/client.ts";
 import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
 import { decodeMemberDecision, memberMessages } from "../tribunal/decision.ts";
+import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
 import { lawText, RULES } from "../../policy/rules.ts";
 import {
@@ -39,6 +40,10 @@ const overall: Scored[] = [];
 const byRule: { key: string; scored: Scored }[] = [];
 const citations: Citation[] = [];
 const escalated: { matterId: string; escalation: Escalation }[] = [];
+// Triage cross-tab: for each matter, did the pre-classifier route it to a human, and how did the
+// model ACTUALLY fare? Measured on the same set the rules were designed against — read with the
+// overfitting caveat below, and against a held-out set before trusting the precision/recall.
+const triageRows: { matterId: string; routedHuman: boolean; modelResult: "correct" | "wrong" | "escalated" }[] = [];
 let noGroundTruth = 0;
 
 for (const matter of LAW_CASES) {
@@ -48,12 +53,20 @@ for (const matter of LAW_CASES) {
     noGroundTruth++;
     continue;
   }
+  // PRE-CLASSIFIER: a human-route decision BEFORE the model is asked. In this eval we still run
+  // the model on every matter, so we can measure how triage's risk flag relates to actual error.
+  const tr = triage(matter);
+  const routedHuman = tr.route === "human";
+  if (routedHuman) {
+    console.log(`  [triage → human] ${matter.id}: ${tr.flags.map((f) => f.reason).join(", ")}`);
+  }
   // Decide, or escalate: three strikes through the model, then a human handoff — NOT a drop.
   const adj = await adjudicate(member, memberMessages(matter, policy), decodeMemberDecision, {
     strikes: STRIKES,
   });
   if (!adj.ok) {
     escalated.push({ matterId: matter.id, escalation: adj.escalation });
+    triageRows.push({ matterId: matter.id, routedHuman, modelResult: "escalated" });
     console.log(
       `  ESCALATED ${matter.id} → human after ${adj.escalation.attempts} strikes: ${adj.escalation.reason}`,
     );
@@ -61,6 +74,7 @@ for (const matter of LAW_CASES) {
   }
   const d = adj.value;
   const scored = scoreDecision(matter, d)!;
+  triageRows.push({ matterId: matter.id, routedHuman, modelResult: scored.correct ? "correct" : "wrong" });
   overall.push(scored);
   for (const r of gt.expectedRules) byRule.push({ key: String(r), scored });
   const cited = d.argument.map((a) => a.rule);
@@ -80,6 +94,17 @@ console.log(`escalated to human:          ${(escalationRate * 100).toFixed(0)}% 
 console.log(`overall accuracy (of decided): ${(accuracy(overall) * 100).toFixed(0)}%  (POOLED — excludes escalations)`);
 console.log(`citation recall:             ${(cs.recall * 100).toFixed(0)}%  (of rules that SHOULD be cited, how many were)`);
 console.log(`citation precision:          ${(cs.precision * 100).toFixed(0)}%  (of rules cited, how many were expected)`);
+
+// Pre-classifier cross-tab — how the front-line risk gate relates to actual model error.
+const routed = triageRows.filter((r) => r.routedHuman);
+const erred = triageRows.filter((r) => r.modelResult !== "correct");
+const routedErred = routed.filter((r) => r.modelResult !== "correct");
+const missed = triageRows.filter((r) => !r.routedHuman && r.modelResult !== "correct");
+const triageRecall = erred.length === 0 ? 0 : routedErred.length / erred.length;
+console.log(`\npre-classifier (triage BEFORE the model):`);
+console.log(`  routed to a human up front:  ${routed.length}/${triageRows.length}  [${routed.map((r) => r.matterId).join(", ") || "none"}]`);
+console.log(`  of those, model would have:  ${routedErred.length} erred, ${routed.length - routedErred.length} been correct  (triage is a RISK gate, not an error oracle — it flags a $10M claim even if the model would get it right)`);
+console.log(`  of all model errors, triage caught ${(triageRecall * 100).toFixed(0)}% up front; left to the back line: [${missed.map((r) => r.matterId).join(", ") || "none"}]`);
 console.log(`\naccuracy by rule (the point of law each matter turns on):`);
 for (const s of stratify(byRule, ruleOrder)) {
   const title = RULES.find((r) => String(r.id) === s.key)?.title ?? "?";
