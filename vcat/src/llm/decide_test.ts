@@ -5,12 +5,15 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { scriptedClient } from "./client.ts";
 import {
+  adjudicate,
   asObject,
   decide,
+  DecodeFailure,
   jsonDecoder,
   reqEnum,
   reqNumber,
   reqString,
+  STRIKES,
 } from "./decide.ts";
 
 // A stand-in for the Member decision schema (milestone 5 gives it a real home). The point
@@ -77,4 +80,38 @@ Deno.test("retry lets the model self-correct after a bad first reply", async () 
 Deno.test("the invariant decoder bites: a dismissal with money is rejected", async () => {
   const client = scriptedClient([`{"outcome":"dismiss","amount":500,"reasoning":"x"}`]);
   await assertRejects(() => decide(client, ask, decodeDecision), Error, "dismissal must carry amount 0");
+});
+
+Deno.test("decide throws a DecodeFailure carrying attempts and the last raw reply", async () => {
+  const client = scriptedClient(["not json at all"]);
+  try {
+    await decide(client, ask, decodeDecision, { retries: STRIKES - 1 });
+    throw new Error("should have thrown");
+  } catch (e) {
+    assert(e instanceof DecodeFailure, "a decode exhaustion is a DecodeFailure");
+    assertEquals(e.attempts, STRIKES); // three strikes
+    assert(e.lastRaw.includes("not json"), "the human needs to see what the model last said");
+  }
+});
+
+Deno.test("adjudicate: three strikes, then escalate to a human (no silent drop)", async () => {
+  // A reply that never validates. The scripted client repeats it, so every strike fails.
+  const client = scriptedClient([`{"outcome":"award-everything","amount":1,"reasoning":"no"}`]);
+  const adj = await adjudicate(client, ask, decodeDecision);
+  assert(!adj.ok, "an undecidable matter must escalate, not resolve");
+  if (!adj.ok) {
+    assertEquals(adj.escalation.attempts, STRIKES);
+    assert(adj.escalation.reason.includes("must be one of"), "the escalation says WHY");
+    assert(adj.escalation.lastRaw.includes("award-everything"), "and shows the last reply");
+  }
+});
+
+Deno.test("adjudicate: a valid reply resolves without escalating", async () => {
+  const client = scriptedClient([`{"outcome":"pay-money","amount":300,"reasoning":"receipted"}`]);
+  const adj = await adjudicate(client, ask, decodeDecision);
+  assert(adj.ok, "a valid decision must not escalate");
+  if (adj.ok) {
+    assertEquals(adj.value.amount, 300);
+    assertEquals(adj.attempts, 1);
+  }
 });
