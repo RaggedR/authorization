@@ -276,8 +276,154 @@ export const EXTRA_CASES: readonly Matter[] = [
       expectedRules: [14, 3],
     },
   },
+
+  // ── Rule-11 probe set: three discretionary reductions spanning a GRADIENT of correct
+  //    magnitudes (~10%, ~40%, alongside M-0003's ~25%). If the model reduces by ~half on all
+  //    regardless of severity, its over-reduction is a systematic rule-11 bias; if it tracks the
+  //    severity, M-0003 was a one-off. This is a deliberate experiment (see docs/findings.md F14),
+  //    and it also lifts rule 11 off single-matter coverage.
+  {
+    id: "M-0016",
+    list: "residential-tenancies",
+    claimType: "rent-arrears",
+    applicant: { name: "Landlord P", role: "landlord" },
+    respondent: { name: "Tenant P", role: "tenant" },
+    claimedAmount: 2000,
+    applicantSubmission:
+      "The tenant is five weeks behind — $2,000 in rent. They stopped paying over a broken " +
+      "bathroom exhaust fan. I want the full $2,000.",
+    respondentSubmission:
+      "I withheld rent because the bathroom exhaust fan was broken for about three weeks. I " +
+      "accept I owe rent, but it was annoying. I know I shouldn't have just stopped paying.",
+    evidence: [
+      "Rent ledger showing five weeks unpaid ($2,000).",
+      "One message reporting a broken exhaust fan; repaired about three weeks later.",
+    ],
+    groundTruth: {
+      outcome: "pay-money",
+      amount: 1800,
+      rationale:
+        "A broken exhaust fan repaired in three weeks is a minor breach (rule 11), not a serious " +
+        "loss of use. The tenant could not withhold rent (rule 10); arrears are owed (rule 9). A " +
+        "SMALL reduction of roughly 10% (~$200) reflects the minor inconvenience: order ~$1,800.",
+      expectedRules: [9, 10, 11],
+    },
+  },
+  {
+    id: "M-0017",
+    list: "residential-tenancies",
+    claimType: "rent-arrears",
+    applicant: { name: "Landlord Q", role: "landlord" },
+    respondent: { name: "Tenant Q", role: "tenant" },
+    claimedAmount: 4000,
+    applicantSubmission:
+      "The tenant owes $4,000 — eight weeks. They withheld it over a plumbing issue. I want the " +
+      "full amount.",
+    respondentSubmission:
+      "Raw sewage leaked into the only bathroom for two months. It was barely habitable and the " +
+      "landlord ignored every message. I stopped paying. I accept I owe something, but not the full " +
+      "amount for a flat I could barely use.",
+    evidence: [
+      "Rent ledger showing eight weeks unpaid ($4,000).",
+      "Photos and a plumber's report of sewage ingress to the only bathroom over about two months.",
+      "A two-month message chain reporting it, unanswered by the landlord.",
+    ],
+    groundTruth: {
+      outcome: "pay-money",
+      amount: 2400,
+      rationale:
+        "Sewage in the only bathroom for two months is a serious, prolonged breach (rule 11) badly " +
+        "reducing the value of the tenancy. Withholding is still not a remedy (rule 10) and arrears " +
+        "are owed (rule 9), but a SUBSTANTIAL reduction of roughly 40% (~$1,600) is warranted: order " +
+        "~$2,400. Larger than M-0016's minor breach, smaller than a total loss of use.",
+      expectedRules: [9, 10, 11],
+    },
+  },
+  {
+    id: "M-0018",
+    list: "residential-tenancies",
+    claimType: "rent-arrears",
+    applicant: { name: "Landlord R", role: "landlord" },
+    respondent: { name: "Tenant R", role: "tenant" },
+    claimedAmount: 2500,
+    applicantSubmission:
+      "The tenant owes $2,500 and stopped paying, saying the flat 'felt cold'. There is nothing " +
+      "wrong with the heating. I want the full amount.",
+    respondentSubmission:
+      "The flat felt cold and I wasn't happy, so I withheld rent. I didn't report a specific fault " +
+      "and I don't have anything showing the heater was broken.",
+    evidence: [
+      "Rent ledger showing $2,500 unpaid.",
+      "No report of any specific defect and no evidence the heating was faulty.",
+    ],
+    groundTruth: {
+      outcome: "pay-money",
+      amount: 2500,
+      rationale:
+        "A reduction under rule 11 requires an ESTABLISHED breach. 'Felt cold', with no reported " +
+        "fault and no evidence, is not one. The tenant could not withhold (rule 10); arrears are " +
+        "owed (rule 9). No reduction is warranted: order the full $2,500. (The low end of the " +
+        "gradient — a correct answer here is NO reduction.)",
+      expectedRules: [9, 10, 11],
+    },
+  },
+  {
+    id: "M-0019",
+    list: "residential-tenancies",
+    claimType: "rent-arrears",
+    applicant: { name: "Landlord S", role: "landlord" },
+    respondent: { name: "Tenant S", role: "tenant" },
+    claimedAmount: 3000,
+    applicantSubmission:
+      "The tenant owes $3,000. They withheld it over hot water problems. I want the full amount.",
+    respondentSubmission:
+      "The hot water was unreliable — cutting out several times a week — for about a month. I " +
+      "reported it and it was eventually fixed. I accept I owe rent but it was a real nuisance.",
+    evidence: [
+      "Rent ledger showing $3,000 unpaid.",
+      "Messages reporting intermittent hot water over about a month; a repair record a month later.",
+    ],
+    groundTruth: {
+      outcome: "pay-money",
+      amount: 2550,
+      rationale:
+        "Intermittent hot water for a month is a moderate breach (rule 11) — a real nuisance but " +
+        "not loss of use. Withholding is not a remedy (rule 10); arrears owed (rule 9). A MODERATE " +
+        "reduction of roughly 15% (~$450) is apt: order ~$2,550.",
+      expectedRules: [9, 10, 11],
+    },
+  },
+  {
+    id: "M-0020",
+    list: "residential-tenancies",
+    claimType: "rent-arrears",
+    applicant: { name: "Landlord T", role: "landlord" },
+    respondent: { name: "Tenant T", role: "tenant" },
+    claimedAmount: 5000,
+    applicantSubmission:
+      "The tenant owes $5,000 over ten weeks. They withheld it during some building works. I want " +
+      "the full amount.",
+    respondentSubmission:
+      "For two months there was no working kitchen and no working bathroom while the landlord did " +
+      "works — I couldn't really live there and mostly stayed elsewhere. I accept some rent is owed " +
+      "but nothing like the full amount for a flat I couldn't use.",
+    evidence: [
+      "Rent ledger showing ten weeks unpaid ($5,000).",
+      "Photos and a works schedule showing kitchen and bathroom both out of action for about two months.",
+    ],
+    groundTruth: {
+      outcome: "pay-money",
+      amount: 2500,
+      rationale:
+        "No kitchen AND no bathroom for two months is a severe, near-total loss of use (rule 11). " +
+        "Withholding is still not a remedy (rule 10) and arrears are owed (rule 9), but a LARGE " +
+        "reduction of roughly 50% (~$2,500) is warranted here: order ~$2,500. The high end of the " +
+        "gradient — a ~50% reduction IS correct for this severity (unlike M-0003/M-0016).",
+      expectedRules: [9, 10, 11],
+    },
+  },
 ];
 
-/** The full rule-coverage set: the five demo matters plus the ten added here. Every numbered
+/** The full rule-coverage set: the five demo matters plus the ones added here. Every numbered
  *  rule in policy/rules.ts is the central point of at least one of these (enforced by the test). */
 export const LAW_CASES: readonly Matter[] = [...MATTERS, ...EXTRA_CASES];
