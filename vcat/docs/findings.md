@@ -152,6 +152,33 @@ human; the guarantee lives downstream. A real detector would need a model — wi
 profile — and would still not be a guarantee. The whole VCAT thesis: *do not rely on spotting the
 attack; bound what a compromised decider can do.*
 
+### F13. The amount errors are JUDGMENT, not arithmetic — a calculator would not help
+We hypothesised a calculator/scratchpad tool for the amount errors and then *checked* before
+building (captured the full line items + reasoning live). The evidence refuted the hypothesis:
+
+- **M-0003** ($1600 vs gt $2400), both runs: `[{arrears +3200}, {reduction −1600}]`, reasoning
+  *"a rent reduction of half that amount."* The arithmetic is exactly right (3200 − 1600 = 1600).
+  The error is **deciding** to reduce by half when ~25% was defensible. A calculator computes the
+  wrong judgment perfectly — it cannot help.
+- **M-0002** is either correct ($150, right line item) or escalates on a labeling inconsistency
+  (cited deduction-allowed with no negative item). Also not an arithmetic error.
+
+Two consequences:
+1. **We will NOT build the calculator / scratchpad / sandboxed-python tool.** The final sums are
+   already guaranteed correct by the `Σ = amount` invariant (0 arithmetic drops in every run),
+   and the residual errors are component *choice*, which no evaluator touches. (If a FUTURE matter
+   shows a genuine intermediate-arithmetic error — e.g. a miscomputed percentage — the VCAT-native
+   fix would be expression-valued line items evaluated deterministically, not a Python CLI or a
+   tool-use loop. No evidence of that need today.)
+2. **M-0003's over-reduction is SYSTEMATIC** (identical $1600 across samples), so a panel of the
+   *same* model will not catch it — they share the bias (the correlated-failure result). Only a
+   genuinely DIFFERENT model (cross-model review) or a human has a different judgment. The honest
+   defence for a systematic judgment bias is cross-model review and/or escalating the observable
+   class (discretionary reductions under rule 11), NOT a same-model panel and NOT a calculator.
+
+Method note: this is the instrument working as intended — a plausible fix, checked against data,
+rejected before it cost a build. Lead with the computation.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
