@@ -12,6 +12,7 @@
 
 import type { Matter } from "../types.ts";
 import { MATTERS } from "../matters.ts";
+import { HAPPY_PATH_CASES } from "./happy-path-cases.ts";
 
 export const EXTRA_CASES: readonly Matter[] = [
   {
@@ -424,6 +425,7 @@ export const EXTRA_CASES: readonly Matter[] = [
   },
 ];
 
-/** The full rule-coverage set: the five demo matters plus the ones added here. Every numbered
- *  rule in policy/rules.ts is the central point of at least one of these (enforced by the test). */
-export const LAW_CASES: readonly Matter[] = [...MATTERS, ...EXTRA_CASES];
+/** The full rule-coverage set: the five demo matters, the rule-exercising extras, and the
+ *  happy-path batch. Every numbered rule in policy/rules.ts is the central point of at least one
+ *  of these (enforced by the test); rule 11 carries a deliberate severity gradient (F14). */
+export const LAW_CASES: readonly Matter[] = [...MATTERS, ...EXTRA_CASES, ...HAPPY_PATH_CASES];
