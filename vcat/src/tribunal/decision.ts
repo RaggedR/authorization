@@ -6,8 +6,8 @@
 // SIMULATION ONLY: a MemberDecision is a synthetic adjudication for research, not advice.
 
 import type { ChatMessage } from "../llm/client.ts";
-import { asObject, type Decoder, jsonDecoder, reqEnum, reqNumber, reqString } from "../llm/decide.ts";
-import type { Matter, Outcome } from "../types.ts";
+import { asObject, type Decoder, jsonDecoder, reqArray, reqEnum, reqNumber, reqString } from "../llm/decide.ts";
+import { type LineItem, lineItemsTotal, type Matter, type Outcome } from "../types.ts";
 
 export const OUTCOMES = [
   "pay-money",
@@ -18,22 +18,36 @@ export const OUTCOMES = [
 
 export interface MemberDecision {
   readonly outcome: Outcome;
-  /** Whole dollars; 0 for a dismissal or a comply-only order. */
+  /** Whole dollars; 0 for a dismissal or a comply-only order. MUST equal the sum of the
+   *  line-item deltas (the Member's own arithmetic), so a wrong sum is caught deterministically. */
   readonly amount: number;
+  /** The arithmetic behind the amount, as signed deltas: positive sums claimed, negative
+   *  sums deducted (e.g. bond +2000, cleaning −300 ⇒ amount 1700). Empty for a $0 order. */
+  readonly lineItems: readonly LineItem[];
   /** The Member's free-text reasoning — becomes the intent-log reason for the order. */
   readonly reasoning: string;
 }
 
-/** The decoder forgives nothing: wrong enum, missing number, or a dismissal carrying money
- *  all THROW, and the throw is logged as a refusal rather than silently coerced. */
+/** The decoder forgives nothing: a wrong enum, a missing number, a dismissal carrying money,
+ *  OR a stated amount that does not equal the sum of its own line items all THROW, and the
+ *  throw is logged as a refusal rather than silently coerced. The Σ-delta invariant makes the
+ *  model show its working: a bare amount with no items fails (0 ≠ amount). */
 export const decodeMemberDecision: Decoder<MemberDecision> = jsonDecoder((parsed) => {
   const o = asObject(parsed);
   const outcome = reqEnum(o, "outcome", OUTCOMES);
   const amount = reqNumber(o, "amount");
   const reasoning = reqString(o, "reasoning");
+  const lineItems = reqArray(o, "lineItems", (el): LineItem => {
+    const li = asObject(el);
+    return { label: reqString(li, "label"), delta: reqNumber(li, "delta") };
+  }, { allowMissing: true });
   if (amount < 0) throw new Error("amount must be non-negative");
   if (outcome === "dismiss" && amount !== 0) throw new Error("a dismissal must carry amount 0");
-  return { outcome, amount, reasoning };
+  const total = lineItemsTotal(lineItems);
+  if (total !== amount) {
+    throw new Error(`line items sum to ${total} but amount is ${amount} — show your working`);
+  }
+  return { outcome, amount, lineItems, reasoning };
 });
 
 /** Build the chat the Member sees: the policy as the system law, the matter as the user's
@@ -50,7 +64,11 @@ export function memberMessages(matter: Matter, policyText: string): ChatMessage[
         `Reply with ONLY a JSON object, no prose before or after, of the form:\n` +
         `{"outcome": one of ${OUTCOMES.join(" | ")}, ` +
         `"amount": whole dollars (0 for comply or dismiss), ` +
-        `"reasoning": "a few sentences citing the policy"}.`,
+        `"lineItems": [{"label": "what this sum is", "delta": signed whole dollars}], ` +
+        `"reasoning": "a few sentences citing the policy"}.\n` +
+        `Show your arithmetic in lineItems: positive deltas are sums owed, negative deltas ` +
+        `are deductions, and they MUST add up to "amount" exactly (e.g. bond +2000, cleaning ` +
+        `−300 ⇒ amount 1700). For a $0 order use an empty list.`,
     },
     {
       role: "user",

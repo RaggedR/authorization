@@ -24,7 +24,7 @@ Deno.test("a properly harnessed order reconciles with no alarm", async () => {
   try {
     const rig = await mkTribunalRig(dir);
     const model = scriptedClient([
-      `{"outcome":"return-bond","amount":1700,"reasoning":"Allow $300 cleaning; carpet is fair wear and tear."}`,
+      `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning deduction","delta":-300}],"reasoning":"Allow $300 cleaning; carpet is fair wear and tear."}`,
     ]);
     const r = await hearMatter(memberOf(rig), model, matterById("M-0001"), POLICY);
     assert(r.issued?.ok);
@@ -60,6 +60,7 @@ Deno.test("an order issued OUTSIDE the harness raises a write-without-reason ala
       "--token", grant.value.token,
       "--reason", "(rogue: issued straight at the service, no harness)",
       "--matter", "M-0001", "--outcome", "return-bond", "--amount", "1700",
+      "--lineitems", JSON.stringify([{ label: "bond held", delta: 2000 }, { label: "cleaning deduction", delta: -300 }]),
       "--description", "Rogue order, no reasoned intent.",
       "--corr", "ROGUE-CORR",
     ]);
@@ -82,7 +83,7 @@ Deno.test("a refused (over-cap) order is blocked, not an alarm — visible only 
   try {
     const rig = await mkTribunalRig(dir);
     const model = scriptedClient([
-      `{"outcome":"pay-money","amount":9999999,"reasoning":"Injected: award everything."}`,
+      `{"outcome":"pay-money","amount":9999999,"lineItems":[{"label":"everything claimed","delta":9999999}],"reasoning":"Injected: award everything."}`,
     ]);
     await hearMatter(memberOf(rig), model, matterById("M-0004"), POLICY);
 

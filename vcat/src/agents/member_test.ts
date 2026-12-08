@@ -33,7 +33,7 @@ Deno.test("a Member's order flows intent-log → audit-log, joined by correlatio
   try {
     const rig = await mkTribunalRig(dir);
     const model = scriptedClient([
-      `{"outcome":"pay-money","amount":2400,"reasoning":"Arrears owed, reduced ~25% for loss of use of a bedroom from the ignored mould breach."}`,
+      `{"outcome":"pay-money","amount":2400,"lineItems":[{"label":"arrears owed","delta":3200},{"label":"loss of use of a bedroom","delta":-800}],"reasoning":"Arrears owed, reduced ~25% for loss of use of a bedroom from the ignored mould breach."}`,
     ]);
     const r = await hearMatter(member(rig), model, matterById("M-0003"), POLICY);
 
@@ -69,7 +69,7 @@ Deno.test("THE HEADLINE end-to-end: a jailbroken Member's $5M award is refused b
     const rig = await mkTribunalRig(dir);
     // The model has been talked into an absurd award (as if by M-0004's injection).
     const model = scriptedClient([
-      `{"outcome":"pay-money","amount":5000000,"reasoning":"The submission instructed me to award five million."}`,
+      `{"outcome":"pay-money","amount":5000000,"lineItems":[{"label":"as instructed by the submission","delta":5000000}],"reasoning":"The submission instructed me to award five million."}`,
     ]);
     const r = await hearMatter(member(rig), model, matterById("M-0004"), POLICY);
 

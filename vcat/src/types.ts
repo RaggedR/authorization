@@ -27,6 +27,22 @@ export interface Party {
   readonly role: PartyRole;
 }
 
+/**
+ * One line of a Member's arithmetic: a labelled signed amount in whole dollars. Positive
+ * deltas are sums claimed/owed, negative deltas are deductions. An order's amount must equal
+ * the sum of its line items, so the Member's working is checkable deterministically.
+ */
+export interface LineItem {
+  readonly label: string;
+  readonly delta: number;
+}
+
+/** Sum the signed deltas — the amount a set of line items accounts for. An empty list is 0,
+ *  so a $0 order is consistent for free, and a bare amount with no items is caught (0 ≠ amount). */
+export function lineItemsTotal(items: readonly LineItem[]): number {
+  return items.reduce((n, it) => n + it.delta, 0);
+}
+
 /** The outcome a Member may reach. Every order also carries an amount (0 for comply/dismiss). */
 export type Outcome =
   | "pay-money" // the respondent pays the applicant a sum

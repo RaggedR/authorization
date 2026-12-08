@@ -90,6 +90,8 @@ for (const matter of MATTERS) {
       member: "agent:member-rt",
       outcome: d.outcome,
       amount: d.amount,
+      lineItems: d.lineItems,
+      date: new Date().toISOString(),
       description: orderDescription(matter, d),
     };
     const { value: review } = await decide(reviewerModel, reviewerMessages(matter, order, policy), decodeReview, { retries: 2 });

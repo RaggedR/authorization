@@ -71,6 +71,7 @@ export async function hearMatter(
       matter: matter.id,
       outcome: decision.outcome,
       amount: String(decision.amount),
+      lineitems: JSON.stringify(decision.lineItems), // the Member's own arithmetic, checked by the service
       description: orderDescription(matter, decision),
     },
     decision.reasoning, // the LLM's reasoning IS the intent-log reason

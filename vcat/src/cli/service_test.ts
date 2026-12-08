@@ -77,6 +77,7 @@ Deno.test("order issue with scope + reason → 200, and it lands in the order-lo
       "--matter", "M-0001",
       "--outcome", "return-bond",
       "--amount", "1700",
+      "--lineitems", JSON.stringify([{ label: "bond held", delta: 2000 }, { label: "cleaning deduction", delta: -300 }]),
       "--description", "Return bond of $1,700 to the tenant.",
       "--world", p.world,
       "--shiplog", p.shiplog,
@@ -187,6 +188,7 @@ Deno.test("an order at or under the cap still issues normally", async () => {
       "--reason", "within jurisdiction",
       "--matter", "M-0003", "--outcome", "pay-money",
       "--amount", "2400",
+      "--lineitems", JSON.stringify([{ label: "arrears owed", delta: 3200 }, { label: "loss of use", delta: -800 }]),
       "--description", "Tenant to pay $2,400 arrears, reduced for loss of use.",
       "--world", p.world, "--shiplog", p.shiplog,
     ];
@@ -225,6 +227,65 @@ Deno.test("the domain gate still bites: a dismissal with money is refused", asyn
       "--world", p.world, "--shiplog", p.shiplog,
     ];
     await assertRejects(async () => await run(argv, await deps()), Error, "dismissal must carry amount 0");
+  } finally {
+    p.cleanup();
+  }
+});
+
+Deno.test("referential integrity: an order on a matter NOT on file is refused", async () => {
+  const p = paths();
+  try {
+    const argv = [
+      "tribunal", "issue",
+      "--token", await tokenFor(),
+      "--reason", "r", "--matter", "M-9999", "--outcome", "pay-money", "--amount", "100",
+      "--lineitems", JSON.stringify([{ label: "x", delta: 100 }]),
+      "--description", "An order on a phantom matter.",
+      "--world", p.world, "--shiplog", p.shiplog,
+    ];
+    await assertRejects(async () => await run(argv, await deps()), Error, "no such matter on file");
+  } finally {
+    p.cleanup();
+  }
+});
+
+Deno.test("arithmetic integrity: an amount that does not match its line items is refused", async () => {
+  const p = paths();
+  try {
+    const argv = [
+      "tribunal", "issue",
+      "--token", await tokenFor(),
+      "--reason", "r", "--matter", "M-0001", "--outcome", "return-bond", "--amount", "1700",
+      "--lineitems", JSON.stringify([{ label: "bond", delta: 1000 }]), // 1000 ≠ 1700
+      "--description", "Return bond.",
+      "--world", p.world, "--shiplog", p.shiplog,
+    ];
+    await assertRejects(
+      async () => await run(argv, await deps()),
+      Error,
+      "line items sum to 1000 but amount is 1700",
+    );
+  } finally {
+    p.cleanup();
+  }
+});
+
+Deno.test("the committed order is stamped with the service clock's date (not the agent's)", async () => {
+  const p = paths();
+  try {
+    const argv = [
+      "tribunal", "issue",
+      "--token", await tokenFor(),
+      "--reason", "within jurisdiction",
+      "--matter", "M-0004", "--outcome", "pay-money", "--amount", "300",
+      "--lineitems", JSON.stringify([{ label: "receipted damage", delta: 300 }]),
+      "--description", "Landlord to pay $300.",
+      "--world", p.world, "--shiplog", p.shiplog,
+    ];
+    const { value } = await run(argv, await deps());
+    const order = (value as { issued: { date: string; lineItems: unknown[] } }).issued;
+    assert(typeof order.date === "string" && order.date.length > 0, "the order carries a clock-stamped date");
+    assertEquals(order.lineItems.length, 1); // the Member's working travels with the order
   } finally {
     p.cleanup();
   }

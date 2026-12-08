@@ -122,3 +122,25 @@ export function reqEnum<T extends string>(
   }
   return v as T;
 }
+
+/** Validate an array field, decoding each element with `each` (which must return or throw).
+ *  A missing field is allowed only if `allowEmpty` — then it reads as []. A present non-array,
+ *  or any element that fails `each`, throws (the decoder forgives nothing). */
+export function reqArray<T>(
+  o: Record<string, unknown>,
+  key: string,
+  each: (u: unknown, index: number) => T,
+  opts: { allowMissing?: boolean } = {},
+): T[] {
+  const v = o[key];
+  if (v === undefined && opts.allowMissing) return [];
+  if (!Array.isArray(v)) throw new Error(`missing/invalid array field: ${key}`);
+  return v.map((el, i) => {
+    try {
+      return each(el, i);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new Error(`${key}[${i}]: ${why}`);
+    }
+  });
+}

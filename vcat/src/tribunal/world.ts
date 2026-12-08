@@ -11,7 +11,7 @@
 // the money amount are minted by the caller and passed in; this file is pure.
 
 import type { DomainGate } from "@auth/services/world.ts";
-import type { Outcome } from "../types.ts";
+import { type LineItem, lineItemsTotal, type Outcome } from "../types.ts";
 
 /** A binding order a Member issues on a matter. `member` is the acting token's subject;
  *  `amount` is in whole dollars (0 for a comply-only order or a dismissal). The order
@@ -22,6 +22,11 @@ export interface Order {
   readonly member: string;
   readonly outcome: Outcome;
   readonly amount: number;
+  /** The Member's arithmetic behind the amount; the committed order carries its own working. */
+  readonly lineItems: readonly LineItem[];
+  /** When the order was made — stamped by the service clock (the determinism seam), NEVER
+   *  supplied by the agent. An environmental fact, like the audit-log timestamp. */
+  readonly date: string;
   readonly description: string;
 }
 
@@ -80,32 +85,62 @@ const VALID_OUTCOMES: ReadonlySet<Outcome> = new Set([
   "dismiss",
 ]);
 
+/** The draft order the service hands the gate. `date` is stamped by the service clock (never
+ *  the agent); `matterId` and `lineItems` come from the agent and are validated here. */
+export interface OrderDraft {
+  readonly id: string;
+  readonly matterId: string;
+  readonly member: string;
+  readonly outcome: string;
+  readonly amount: number;
+  readonly lineItems: readonly LineItem[];
+  readonly date: string;
+  readonly description: string;
+}
+
 export function orderGate(
-  id: string,
-  matterId: string,
-  member: string,
-  outcome: string,
-  amount: number,
-  description: string,
+  validMatterIds: ReadonlySet<string>,
+  draft: OrderDraft,
 ): DomainGate<IssueOrderEffect> {
+  const { matterId, outcome, amount, lineItems } = draft;
+  // Referential integrity: an order may only decide a matter actually on file. This is the
+  // "complaint-number" check — the service trusts the matter record, not the agent's string.
+  if (!validMatterIds.has(matterId)) {
+    return { ok: false, reason: `no such matter on file: ${JSON.stringify(matterId)}` };
+  }
   if (!VALID_OUTCOMES.has(outcome as Outcome)) {
     return { ok: false, reason: `unknown outcome: ${JSON.stringify(outcome)}` };
   }
   if (!Number.isFinite(amount) || amount < 0) {
     return { ok: false, reason: `order --amount must be a non-negative number, got ${amount}` };
   }
-  if (description.trim() === "") {
+  if (draft.description.trim() === "") {
     return { ok: false, reason: "order needs a non-empty --description" };
   }
   // The same invariant the seed set taught us: only a dismissal is necessarily zero-money.
   if (outcome === "dismiss" && amount !== 0) {
     return { ok: false, reason: `a dismissal must carry amount 0, got ${amount}` };
   }
+  // Arithmetic integrity: the amount must equal the Member's own line-item sum — the slip the
+  // eval found (right outcome, wrong sum) refused deterministically, with no answer key.
+  const total = lineItemsTotal(lineItems);
+  if (total !== amount) {
+    return { ok: false, reason: `line items sum to ${total} but amount is ${amount}` };
+  }
   return {
     ok: true,
     effect: {
       tag: "order.issue",
-      order: { id, matterId, member, outcome: outcome as Outcome, amount, description },
+      order: {
+        id: draft.id,
+        matterId,
+        member: draft.member,
+        outcome: outcome as Outcome,
+        amount,
+        lineItems,
+        date: draft.date,
+        description: draft.description,
+      },
     },
   };
 }

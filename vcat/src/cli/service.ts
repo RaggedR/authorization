@@ -19,9 +19,36 @@ import { loadJwks, loadRevoked } from "@auth/services/store.ts";
 import { render } from "@auth/cli/format.ts";
 import { applyEffect, orderGate, reviewGate, type TribunalEffect } from "../tribunal/world.ts";
 import { loadTribunal, saveTribunal } from "../tribunal/store.ts";
+import { MATTERS } from "../matters.ts";
+import type { LineItem } from "../types.ts";
 
 /** The one service this CLI serves. A token minted for any other audience is refused. */
 export const TRIBUNAL = "tribunal";
+
+/** The matters on file — the tribunal's authoritative registry. An order may only decide a
+ *  matter in here; the service trusts this record, never the agent's `--matter` string. */
+const VALID_MATTER_IDS: ReadonlySet<string> = new Set(MATTERS.map((m) => m.id));
+
+/** Parse the agent-supplied `--lineitems` JSON (the Member's arithmetic). Absent → []. A
+ *  present value that is not an array of {label, delta} is a refusal — the request is
+ *  malformed, and the service forgives nothing at its boundary either. */
+function parseLineItems(raw: string | undefined): LineItem[] {
+  if (raw === undefined) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Refusal("--lineitems is not valid JSON");
+  }
+  if (!Array.isArray(parsed)) throw new Refusal("--lineitems must be a JSON array");
+  return parsed.map((el, i) => {
+    const o = el as Record<string, unknown>;
+    if (typeof o?.label !== "string" || typeof o?.delta !== "number" || !Number.isFinite(o.delta)) {
+      throw new Refusal(`--lineitems[${i}] must be {label: string, delta: number}`);
+    }
+    return { label: o.label, delta: o.delta };
+  });
+}
 
 // ── arg parsing (same shape as the authorization CLIs) ────────────────
 type Parsed = { positional: string[]; flags: Record<string, string | boolean> };
@@ -153,14 +180,19 @@ export async function run(argv: string[], deps: ServiceDeps): Promise<{ value: u
       }
 
       // Domain gate: authority is not well-formedness — the order must also be coherent.
-      const gate = orderGate(
-        deps.ids.next(),
+      // The matter must be on file (referential), the amount must equal the Member's own
+      // line-item sum (arithmetic), and the date is stamped by the service clock — never the
+      // agent — the same determinism seam the audit timestamp uses.
+      const gate = orderGate(VALID_MATTER_IDS, {
+        id: deps.ids.next(),
         matterId,
-        claims.sub,
+        member: claims.sub,
         outcome,
         amount,
+        lineItems: parseLineItems(str(flags, "lineitems")),
+        date: deps.clock.now(),
         description,
-      );
+      });
       if (!gate.ok) throw new Refusal(gate.reason);
       const corr = commit("tribunal issue", gate.effect);
       return { value: { status: 200, issued: gate.effect.order, correlation_id: corr } };
