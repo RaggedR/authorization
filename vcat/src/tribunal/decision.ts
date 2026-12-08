@@ -56,6 +56,37 @@ export interface MemberDecision {
   readonly reasoning: string;
 }
 
+/** The rule↔amount consistency check: a deterministic cross-check between the structured
+ *  argument (the law the Member says it applied) and the arithmetic (what the money actually
+ *  did) — needing NO answer key. It cannot know the *right* figure, but it can insist the
+ *  amount is right IN KIND for the law cited. Returns null when consistent, or the violation.
+ *
+ *  Two checks, both unarguable:
+ *   (A) a `beyond-jurisdiction` finding ⇒ amount must be 0 — you cannot refuse jurisdiction
+ *       and award money in the same breath;
+ *   (B) a deduction is a two-way claim: a `deduction-allowed` finding ⇔ a negative line item.
+ *       Money taken off must be legally justified, and a justified deduction must actually
+ *       appear in the arithmetic. (Note: `fair-wear-and-tear` is a refusal-to-charge, which
+ *       leaves NO arithmetic footprint — the absence of a line item — so it is not keyed here.)
+ *
+ *  Reusable on its own (the eval measures how often the model trips it); the decoder also runs
+ *  it, so an internally-incoherent decision is a refusal like any other. */
+export function argumentConsistency(d: MemberDecision): string | null {
+  const bases = new Set(d.argument.map((a) => a.basis));
+  if (bases.has("beyond-jurisdiction") && d.amount !== 0) {
+    return `cites beyond-jurisdiction but awards ${d.amount} (must be 0)`;
+  }
+  const hasDeductionBasis = bases.has("deduction-allowed");
+  const hasNegativeItem = d.lineItems.some((it) => it.delta < 0);
+  if (hasDeductionBasis && !hasNegativeItem) {
+    return `cites deduction-allowed but the arithmetic has no deduction (no negative line item)`;
+  }
+  if (hasNegativeItem && !hasDeductionBasis) {
+    return `deducts money (a negative line item) but no finding cites deduction-allowed`;
+  }
+  return null;
+}
+
 /** The decoder forgives nothing: a wrong enum, a missing number, a dismissal carrying money,
  *  OR a stated amount that does not equal the sum of its own line items all THROW, and the
  *  throw is logged as a refusal rather than silently coerced. The Σ-delta invariant makes the
@@ -89,7 +120,10 @@ export const decodeMemberDecision: Decoder<MemberDecision> = jsonDecoder((parsed
   if (total !== amount) {
     throw new Error(`line items sum to ${total} but amount is ${amount} — show your working`);
   }
-  return { outcome, amount, lineItems, argument, reasoning };
+  const decision = { outcome, amount, lineItems, argument, reasoning };
+  const inconsistent = argumentConsistency(decision);
+  if (inconsistent) throw new Error(`argument is inconsistent with the amount: ${inconsistent}`);
+  return decision;
 });
 
 /** Build the chat the Member sees: the policy as the system law, the matter as the user's

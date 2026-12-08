@@ -104,3 +104,41 @@ Deno.test("a dismissal carrying money is still refused", () => {
     "dismissal must carry amount 0",
   );
 });
+
+// ── rule↔amount consistency (deterministic, no answer key) ──────────────
+
+Deno.test("consistency (A): beyond-jurisdiction cannot award money", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"pay-money","amount":100,"lineItems":[{"label":"x","delta":100}],` +
+          `"argument":[{"rule":2,"basis":"beyond-jurisdiction"}],"reasoning":"y"}`,
+      ),
+    Error,
+    "cites beyond-jurisdiction but awards 100",
+  );
+});
+
+Deno.test("consistency (B): deduction-allowed with no deduction in the arithmetic is refused", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"pay-money","amount":100,"lineItems":[{"label":"x","delta":100}],` +
+          `"argument":[{"rule":4,"basis":"deduction-allowed"}],"reasoning":"y"}`,
+      ),
+    Error,
+    "cites deduction-allowed but the arithmetic has no deduction",
+  );
+});
+
+Deno.test("consistency (B): a deduction with no deduction-allowed finding is refused", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond","delta":2000},{"label":"c","delta":-300}],` +
+          `"argument":[{"rule":3,"basis":"claim-proven"}],"reasoning":"y"}`,
+      ),
+    Error,
+    "no finding cites deduction-allowed",
+  );
+});
