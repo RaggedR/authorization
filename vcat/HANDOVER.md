@@ -1,11 +1,16 @@
 # VCAT — handover for the next instance
 
 You are picking up VCAT: a simulated tribunal where real local LLMs make real decisions behind
-scoped, signed, revocable tokens. **The system AND its evaluation layer are now built and green**
-(86 tests, byte-identical replay, proven live against `qwen2.5:14b`). The whole repo is published:
-**https://github.com/RaggedR/authorization** (public). `vcat` is a subdirectory of that repo.
+scoped, signed, revocable tokens. **The system AND its evaluation layer are built and green**
+(112 tests, byte-identical replay, proven live against `qwen2.5:14b` + a `llama3.1:8b` cross-check).
+The whole repo is published: **https://github.com/RaggedR/authorization** (public). `vcat` is a
+subdirectory of that repo.
 
-This file is the fast path in. Read it, then `docs/findings.md` (the real record — F1..F19).
+**This session SOLVED the F19 "dismiss" bias** (the obstacle the old handover opened with) — with a
+disposition-first decision form, a claim/relief consistency screen, and a cross-model (qwen+llama)
+panel that escalates on dissent OR abstention. See §0 for the arc and what is now open.
+
+This file is the fast path in. Read it, then `docs/findings.md` (the real record — F1..F23).
 
 ---
 
@@ -17,28 +22,48 @@ cap and escalation are the guarantees — see `docs/evals.md`, the two-regime pr
 there by making every error *escalatable*: route the uncertain to a person so that what the system
 *commits* is only what is confidently correct.
 
-**The immediate obstacle, and your first job: the "dismiss" errors (F19).** At scale (261-matter
-bulk run), ~60% of the model's errors are a single behavioural bias — **it won't say "dismiss."**
-When the correct disposition is *no order*, it orders something anyway:
-- **out-of-scope matters** (rule 1): it decides a non-tenancy (lodger/holiday/co-owner) instead of
-  dismissing for want of jurisdiction;
-- **no-breach repairs** (rule 7): it orders "comply-repairs $0" (a redundant repair) where the
-  landlord acted promptly and dismiss was right.
+**The F19 "dismiss" bias — SOLVED this session.** At bulk scale ~60% of errors were one behaviour:
+the model wouldn't say "dismiss," ordering something anyway. The fix was NOT a better prompt (a
+neutral prompt nudge moved only 3 of 11 no-breach-repair cases); it was STRUCTURAL and layered:
 
-These are the ~9% that **commit wrong** today, because they are **un-gated** — the model is
-*confident*, so nothing escalates them. Rule 1 (70%) and rule 7 (58%) in the per-rule table are the
-same disease in two columns. **Driving committed-wrong toward 0 = detecting these and escalating
-them.** Concretely:
-1. **Out-of-scope** → the relevance **screen** (`src/tribunal/screen.ts`) already catches these
-   (it classifies a non-tenancy as `irrelevant`). It is BUILT but not yet WIRED into the live flow
-   and not yet MEASURED. Wiring it is the highest-leverage move for rule 1.
-2. **No-breach repairs** → there is no detector yet. A no-breach repair is not visible in the input
-   (it looks like a normal repairs matter), so it needs a *back-line* signal: e.g. escalate
-   repairs matters where the panel disagrees on dismiss-vs-comply, or where the model's own
-   confidence (add a `confidence` field — calibration eval, still unbuilt) is low.
+1. **v2 decision form** (`VCAT_MEMBER_FORM=v2`, `decision.ts`). The old `outcome` enum mixed one
+   disposition (`dismiss`) with three relief types, so a repairs claim that FAILED slipped into
+   `comply-repairs $0` — a free escape hatch. v2 asks disposition FIRST (`upheld`/`dismissed`),
+   relief only when upheld. On the dismiss probe tier (F20): **46% → 92%**, the 8/8 no-breach urgent
+   repairs all flip to dismiss (F21). This strips a panel-wide *shared* bias, so it helped WITHOUT a
+   second model. (Default is still v1 — v2 is behind the env flag, pending v2 fixtures + a replay
+   re-freeze before it becomes the demo default.)
+2. **claim/relief screen** (`claimReliefMismatch`, `decision.ts`). A RELIEF outcome must match the
+   claim's remedy family (repairs⇒comply-repairs, bond⇒return-bond, rent/comp⇒pay-money; dismiss
+   always OK). Catches the residual KIND error (pay-money on a repairs matter — M-0027). KIND, no
+   answer key, like `argumentConsistency`.
+3. **cross-model panel** (`panel.ts`, `VCAT_PANEL_MODE=1`). qwen + a DIFFERENT family (llama3.1:8b,
+   now on Kerry). Commits ONLY on a full, competent, unanimous panel; any disagreement OR abstention
+   (a decode-failure, or a ballot the screen rejects) escalates (F23 escalate-on-abstention — a lone
+   unchecked vote is never committed). Catches the *lineage*-specific errors v2 can't: qwen's own
+   rule-11 mistakes and the two dismiss residuals (M-DIS-0020/0024).
 
-Governing principle for any new gate: **false-positive escalations are cheap (a human glance),
-false-negative commits are not. When unsure, escalate.**
+Result (gold, 1 run, v2+screen+panel): **committed-wrong ~0**; cost ~28% escalation (the automation
+ceiling). The three layers map onto **Lyra's co-failure bifactor** (she measures exactly this on
+AI-reviewer panels): v2 strips the shared *g* factor, the panel catches the *lineage* residual, the
+screen catches the shared-*g* KIND error both models make. See the bulletin-board note
+`vcat-panel-is-lyra-cofailure-instance` and `docs/findings.md` F19–F23.
+
+**The new frontier (what is still open):**
+- **Rule-1 out-of-scope** was NOT specifically addressed — the relevance **screen**
+  (`src/tribunal/screen.ts`, distinct from the claim/relief screen) is STILL built-but-unwired. v2
+  likely helps (dismiss is now first-class), and the ~293 capstone includes jurisdiction cases, but
+  wiring/measuring the relevance screen remains open. My dismiss tier is MERITS dismissals,
+  deliberately NOT jurisdiction.
+- **Escalation is high (~28%)** because llama-8b abstains often. A *stronger* second model lowers it
+  without lowering safety; NEVER lower it by committing the lone vote (that was the rejected
+  fall-back policy — F23).
+- **The full ~293 gold+bulk capstone** (v2+screen+panel) was LAUNCHED at the end of this session;
+  its committed-wrong-at-scale + escalation number is the headline to fold in — check the
+  `scratchpad` log / the next findings entry.
+
+Governing principle for any new gate (unchanged, it governs): **false-positive escalations are
+cheap (a human glance), false-negative commits are not. When unsure, escalate.**
 
 ---
 
@@ -48,18 +73,21 @@ The toy (scoped tokens, offline verify, two-layer audit, the cap) was already he
 built the **evaluation + decision-quality layer**. The defence-in-depth pipeline now is:
 
 ```
-triage (regex: injection shapes + value-at-risk)          [src/tribunal/triage.ts]
-  → screen (model relevance/injection + regex)  [BUILT, NOT WIRED]  [src/tribunal/screen.ts]
-    → Member decides: structured form            [src/tribunal/decision.ts]
-       - cited rule numbers (referential to policy/rules.ts)
-       - lineItems; amount = Σ deltas (arithmetic)
-       - argumentConsistency: rule↔amount (beyond-jurisdiction⇒$0; deduction⇔negative item)
-    → 3-strike decode/consistency failure ⇒ adjudicate() ESCALATES to a human   [src/llm/decide.ts]
-    → review gate: decision rests on a known-weak rule (rule 11) ⇒ human  [decision.ts restsOnReviewRule]
-      → token cap refuses an over-cap amount  (the original headline)   [cli/service.ts]
+triage (regex: injection shapes + value-at-risk)              [src/tribunal/triage.ts]
+  → relevance screen (model: is this a tenancy? injection?)  [BUILT, still NOT WIRED] [screen.ts]
+    → Member decides: v2 disposition-first form (upheld/dismissed → relief)      [decision.ts]
+       - cited rule numbers (referential to policy/rules.ts); lineItems; amount = Σ deltas
+       - argumentConsistency (rule↔amount) + claimReliefMismatch (claimType↔relief) — KIND checks
+    → 3-strike decode/consistency failure ⇒ adjudicate() ESCALATES               [src/llm/decide.ts]
+    → PANEL (VCAT_PANEL_MODE=1): qwen + llama; commit only on a full unanimous panel,   [panel.ts]
+       any dissent OR abstention (decode-fail / screen-reject) ⇒ ESCALATE (F23)
+    → review gate: decision rests on a known-weak rule (rule 11) ⇒ human       [restsOnReviewRule]
+      → token cap refuses an over-cap amount  (the original headline)              [cli/service.ts]
 ```
 
-Everything deterministic is law-tested; the model seam is measured, not trusted.
+Everything deterministic is law-tested; the model seam is measured, not trusted. The panel +
+claim/relief screen are new this session (F22/F23); the relevance `screen.ts` is the ONE piece
+still built-but-unwired.
 
 ## 2. The data — two tiers (keep them SEPARATE)
 
@@ -76,18 +104,22 @@ Everything deterministic is law-tested; the model seam is measured, not trusted.
 ## 3. Running the eval (needs the LLM tunnel)
 
 ```bash
-ssh -f -N -L 11435:127.0.0.1:11434 kerry          # open Kerry's qwen2.5:14b tunnel first
-curl -sS http://127.0.0.1:11435/v1/models         # should list qwen2.5:14b
+ssh -f -N -L 11435:127.0.0.1:11434 kerry          # Kerry's ollama tunnel (serves BOTH models)
+curl -sS http://127.0.0.1:11435/v1/models         # should list qwen2.5:14b AND llama3.1:8b
 
-deno task test                                     # 86 hermetic tests (no network)
+deno task test                                     # 112 hermetic tests (no network)
 ./verify.sh                                        # check + test + byte-identical replay (DoD)
-VCAT_SUITE=gold deno task eval:law                 # score the 32 gold (default; ~5 min)
-VCAT_SUITE=bulk deno task eval:law                 # score the 261 bulk (~45-90 min, out of band)
-VCAT_SPLIT=test VCAT_SUITE=gold deno task eval:law # the held-out slice (gold only)
+VCAT_SUITE=gold    deno task eval:law              # 32 gold, v1 form (default; ~5 min)
+VCAT_SUITE=dismiss deno task eval:law              # 24 merits-dismissal probes (F20)
+VCAT_SUITE=bulk    deno task eval:law              # 261 bulk (~45-90 min, out of band)
+VCAT_MEMBER_FORM=v2 VCAT_SUITE=gold deno task eval:law                      # v2 form (the dismiss fix)
+VCAT_PANEL_MODE=1 VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 \
+  VCAT_SUITE=gold  deno task eval:law              # qwen+llama panel (escalate-on-abstention)
 ```
 
-Backend is one env seam (`VCAT_LLM_*`; `VCAT_REVIEWER_*` for a DIFFERENT reviewer model — which you
-need for a meaningful cross-model review number, since a same-model panel shares blind spots).
+Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the second panellist — point
+`VCAT_REVIEWER_MODEL` at a DIFFERENT family, same tunnel, by model name). Switches:
+`VCAT_MEMBER_FORM=v2`, `VCAT_PANEL_MODE=1`, `VCAT_SUITE=gold|dismiss|bulk|all`, `VCAT_SPLIT`.
 
 ## 4. Load-bearing facts (don't rediscover these the hard way)
 
@@ -106,21 +138,23 @@ need for a meaningful cross-model review number, since a same-model panel shares
 
 ## 5. Open items (all tracked in docs/findings.md)
 
-- **Wire + measure the screen** (F19 / rule 1). Build the red-team suite first — the plan is in
-  `docs/red-team-plan.md` (per-category detection, FP rate on benign controls, and the
-  defence-in-depth check: for attacks the screen misses, does the cap/escalation still contain
-  them?). The screen is unmeasured until this exists.
-- **A no-breach-repairs escalation signal** (F19) — the other half of the dismiss problem. Needs a
-  back-line signal (panel disagreement, or a calibration/`confidence` field — the calibration eval
-  is still unbuilt).
-- **Review gate precision is 14% at scale** (F19) — it escalates all rule-11 matters to catch few
-  errors. Stakes-threshold it, or accept the ~12%.
-- **F17: the Σ=amount check over-escalates clean full bond returns** (the model gives the right
-  amount but empty lineItems). Cheap fix: prompt that a full return is a single positive line item.
+- **The ~293 capstone result** — the full gold+bulk v2+screen+panel sweep was launched at the end
+  of this session. Fold its committed-wrong + escalation-rate number into findings (new F); check
+  the `scratchpad/panel-all-300.log`.
+- **Wire + measure the RELEVANCE screen** (`src/tribunal/screen.ts`) for rule-1 out-of-scope — STILL
+  unwired (distinct from the claim/relief screen built this session). Build the red-team suite first
+  (`docs/red-team-plan.md`: per-category detection, FP on benign controls, defence-in-depth).
+- **A stronger second panellist** — llama3.1:8b abstains often, driving escalation to ~28%. A
+  stronger different-family model lowers the human load WITHOUT committing the lone vote (F23).
+- **Promote v2 to the default** (demo + `agents/member.ts`) — needs canned v2 fixtures and a
+  byte-identical-replay re-freeze. Until then v2 is eval-only behind `VCAT_MEMBER_FORM=v2`.
+- **Review gate precision ~14% at scale** (F19) — escalates all rule-11. Stakes-threshold it.
 - **F18 caveat: the repairs bulk set is internally inconsistent** on quantifying proven loss — a
-  consistent model can be scored wrong there. Trust gold for repairs; the exact bulk % is noisy.
-- **Cross-model review lift** — never measured for real (needs a second, different model endpoint).
+  consistent model can score wrong there. Trust gold for repairs; the bulk % is noisy.
+- **Lyra connection** — vcat is a controlled instance of her AI-reviewer co-failure / n_eff work;
+  the sharp shared result is "n_eff should RISE under v2 vs v1" (strip a shared factor ⇒ independence
+  rises). Note: `~/.claude/tmp/notes/2026-12-08-vcat-panel-is-lyra-cofailure-instance.md`.
 
-The one-line version: the toy bounds the harm; the evals now map where the model fails; your job is
-to close the gap to **0% committed-wrong by escalating the cases the model gets confidently wrong —
-starting with the dismiss errors.**
+The one-line version: the dismiss bias is SOLVED by a layered defence — v2 form strips the shared
+bias, the panel catches lineage errors, the screen catches the shared KIND error — committed-wrong
+~0 at a ~28% escalation cost. The frontier is the rule-1 relevance screen and a stronger second model.
