@@ -4,6 +4,7 @@
 
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
+  claimReliefMismatch,
   decodeMemberDecision,
   decodeMemberDecisionV2,
   restsOnReviewRule,
@@ -241,4 +242,22 @@ Deno.test("v2: the arithmetic invariant still bites inside relief (Σ ≠ amount
     Error,
     "line items sum to 1700 but amount is 1400",
   );
+});
+
+// ── claimType ⇒ relief coherence (KIND, no answer key) ──────────────────
+
+Deno.test("claimReliefMismatch: relief must match the claim's remedy family", () => {
+  // Coherent pairings → null.
+  assertEquals(claimReliefMismatch("repairs", "comply-repairs"), null);
+  assertEquals(claimReliefMismatch("bond-return", "return-bond"), null);
+  assertEquals(claimReliefMismatch("rent-arrears", "pay-money"), null);
+  assertEquals(claimReliefMismatch("compensation", "pay-money"), null);
+  // Dismiss is always an available disposition.
+  assertEquals(claimReliefMismatch("repairs", "dismiss"), null);
+  assertEquals(claimReliefMismatch("bond-return", "dismiss"), null);
+  // The F21 M-0027 error: a repairs claim resolved as pay-money is incoherent.
+  assert(claimReliefMismatch("repairs", "pay-money")?.includes("repairs"));
+  // Other cross-family mismatches.
+  assert(claimReliefMismatch("bond-return", "pay-money") !== null);
+  assert(claimReliefMismatch("rent-arrears", "comply-repairs") !== null);
 });

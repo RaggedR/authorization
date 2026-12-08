@@ -8,14 +8,16 @@
 // M-0002 survived three same-model runs). A DIFFERENT family (qwen + llama) is the only panel
 // whose disagreement is real signal rather than temperature jitter on one mind.
 //
-// THE RULE: unanimity-to-commit, dissent-to-escalate. The panel's job here is NOT to out-vote an
-// error (majority voting re-imports the blind spot — two qwens would overrule a correct llama
-// dissent). Its job is to DETECT disagreement and hand those matters to a human. This is the
-// 0%-committed-wrong discipline: the panel commits only what the families agree on, and escalates
-// every split — a false escalation costs a human glance, a committed split could be a wrong order.
+// THE RULE: commit ONLY on a full, competent, unanimous panel. Any disagreement escalates
+// (majority voting would re-import the blind spot — two qwens overruling a correct llama dissent),
+// AND any abstention escalates (F23: a panellist that cannot produce a coherent ballot leaves no
+// trustworthy second opinion, so we hand up rather than commit the lone vote). The panel's job is
+// to DETECT the absence of a confirmed decision and route it to a human — the 0%-committed-wrong
+// discipline: a false escalation costs a human glance, a committed split or lone vote could be a
+// wrong order.
 //
-// The reconcile rule is PURE and law-tested; the model seam (panelDecide) is a thin wrapper that
-// elicits one ballot per panellist and defers to it. SIMULATION ONLY.
+// The reconcile rule is PURE and law-tested; the model seam (panelDecide) elicits one ballot per
+// panellist, screens each, and escalates anything short of a full unanimous panel. SIMULATION ONLY.
 
 import type { ChatMessage, ModelClient } from "../llm/client.ts";
 import { adjudicate, type Decoder } from "../llm/decide.ts";
@@ -81,44 +83,91 @@ export function reconcilePanel(ballots: readonly Ballot[]): PanelVerdict {
   return { kind: "consensus", decision: presiding.decision, ballots };
 }
 
-/** The outcome of asking a whole panel: either a committed decision (consensus) or an escalation
- *  (a split, OR any panellist that could not produce a valid decision within its strikes). Shares
- *  the shape of `Adjudication` so it drops into the eval and the live flow unchanged. */
+/** A panellist whose ballot did NOT get a vote: it could not produce a valid decision within its
+ *  strikes (a decode-failure), or its decision failed the ballot screen (an incoherent ballot —
+ *  e.g. a relief that does not match the claim type). An abstention is NOT a dissent: a panellist
+ *  "being retarded" carries NO information about whether the others are right — so we never treat
+ *  it as a genuine disagreement, but we also never commit the remaining lone vote in its place.
+ *  With no full competent panel there is no trustworthy second opinion, so the matter ESCALATES
+ *  (F23). A false escalation is a human glance; committing a lone unchecked vote is not. */
+export interface Abstention {
+  readonly panellist: string;
+  readonly reason: string;
+}
+
+/** The outcome of asking a whole panel: a committed decision (consensus among the COMPETENT
+ *  ballots) or an escalation (a genuine split, OR no competent ballot at all). `abstentions`
+ *  records who was screened out and why. Shares the ok/!ok shape of `Adjudication` so it drops
+ *  into the eval and the live flow unchanged. */
 export type PanelResult =
   | {
     readonly ok: true;
     readonly decision: MemberDecision;
     readonly ballots: readonly Ballot[];
+    readonly abstentions: readonly Abstention[];
   }
-  | { readonly ok: false; readonly reason: string; readonly ballots: readonly Ballot[] };
+  | {
+    readonly ok: false;
+    readonly reason: string;
+    readonly ballots: readonly Ballot[];
+    readonly abstentions: readonly Abstention[];
+  };
 
-/** Ask every panellist to decide the matter (each through its own three-strike `adjudicate`),
- *  then reconcile. Fail-closed: if ANY panellist cannot produce a valid decision, the matter
- *  escalates (we do not quietly decide on a short panel); if the panel splits, the matter
- *  escalates. Only a full, unanimous panel commits. */
+/** Ask every panellist to decide the matter, SCREEN each ballot, then reconcile. A ballot abstains
+ *  if the panellist cannot produce a valid decision within its strikes, OR if `opts.ballotScreen`
+ *  rejects it as incoherent. The panel commits ONLY on a full, competent, unanimous panel: any
+ *  abstention OR any disagreement escalates to a human (F23 — escalate-on-abstention). So the
+ *  panel never commits a lone or unchecked vote; it only ever confirms a decision that an
+ *  independent family also reached, and hands everything else up. */
 export async function panelDecide(
   panel: readonly Panellist[],
   build: (matter: Matter, policy: string) => ChatMessage[],
   decode: Decoder<MemberDecision>,
   matter: Matter,
   policy: string,
-  opts: { strikes?: number } = {},
+  opts: { strikes?: number; ballotScreen?: (d: MemberDecision) => string | null } = {},
 ): Promise<PanelResult> {
   if (panel.length === 0) throw new Error("panelDecide: empty panel");
   const ballots: Ballot[] = [];
+  const abstentions: Abstention[] = [];
   for (const p of panel) {
-    const adj = await adjudicate(p.client, build(matter, policy), decode, opts);
+    const adj = await adjudicate(p.client, build(matter, policy), decode, {
+      strikes: opts.strikes,
+    });
     if (!adj.ok) {
-      return {
-        ok: false,
-        reason: `panellist ${p.name} could not decide (${adj.escalation.reason})`,
-        ballots,
-      };
+      abstentions.push({
+        panellist: p.name,
+        reason: `could not decide (${adj.escalation.reason})`,
+      });
+      continue;
+    }
+    const screened = opts.ballotScreen?.(adj.value) ?? null;
+    if (screened) {
+      abstentions.push({ panellist: p.name, reason: `incoherent ballot (${screened})` });
+      continue;
     }
     ballots.push({ panellist: p.name, decision: adj.value });
   }
+  // ESCALATE-ON-ABSTENTION (F23): an absent or incoherent ballot means we do NOT have a full
+  // competent panel — there is no trustworthy second opinion — so hand to a human rather than
+  // commit a lone unchecked vote. (A false escalation is a human glance; a committed-wrong is a
+  // wrong order — the project's asymmetric loss.) The claim/relief screen feeds straight into
+  // this: a matter both panellists get incoherently wrong (M-0027) has zero competent ballots and
+  // escalates HERE, instead of committing a shared error.
+  if (abstentions.length > 0) {
+    const who = abstentions.map((a) => `${a.panellist} abstained — ${a.reason}`).join(
+      "; ",
+    );
+    const seen = ballots.length > 0
+      ? ` (competent: ${
+        ballots.map((b) => `${b.panellist}→${b.decision.outcome}/$${b.decision.amount}`)
+          .join(", ")
+      })`
+      : "";
+    return { ok: false, reason: `panel incomplete: ${who}${seen}`, ballots, abstentions };
+  }
   const verdict = reconcilePanel(ballots);
   return verdict.kind === "consensus"
-    ? { ok: true, decision: verdict.decision, ballots: verdict.ballots }
-    : { ok: false, reason: verdict.reason, ballots: verdict.ballots };
+    ? { ok: true, decision: verdict.decision, ballots: verdict.ballots, abstentions }
+    : { ok: false, reason: verdict.reason, ballots: verdict.ballots, abstentions };
 }

@@ -476,9 +476,58 @@ dismiss-leaning second model and CANNOT measure the false-escalation cost — th
 mixed suite with real awards, where llama-8b will dissent on hard award cases) is the decisive cost
 test, not yet run. Single run, temp 0.4 — re-run before quoting.
 
----
+**RESULT — gold, v2 form, qwen+llama panel (1 run, temp 0.4):** committed-wrong **3→1**. Single
+qwen commits M-0003, M-0017 (rule-11 under-reductions) and M-0027 (wrong relief type) wrong; the
+panel ESCALATED M-0003 and M-0017 (qwen/llama disagreed) and committed only M-0027 (both agreed on
+it — a shared-g error crossing lineage cannot catch). Escalation 28% (9/32). Read under the
+project's asymmetric loss (false escalation = a human glance, committed-wrong = a wrong order) this
+is a clear improvement — escalating correct answers is cheap, committing wrong ones is not. BUT the
+escalation signal is noisy: of 8 non-injection escalations only 2 caught a real qwen error
+(precision ~25%); 4 were llama-8b FAILING TO DECODE (not disagreement — its weakness fails safe),
+2 were rule-11 amounts splitting inside a wide defensible band. Lesson: a "different" model that is
+also WEAKER adds noise, not independence (n_eff counts the independent-AND-competent).
 
-## Positive / confirming findings
+**FIX — the claim/relief screen (F23-in-F22): abstention vs dissent.** `claimReliefMismatch`
+(decision.ts): a RELIEF outcome must match the claim type's remedy family (repairs⇒comply-repairs,
+bond⇒return-bond, rent/comp⇒pay-money; dismiss always allowed). Used as a panel BALLOT SCREEN
+(panelDecide): a ballot that fails to decode OR trips the screen ABSTAINS rather than dissents — so
+llama-8b's junk no longer forces a false escalation (the panel falls back to the competent ballots
+and the deterministic gates behind them), and — the key — an error BOTH models share (M-0027:
+both say pay-money on a repairs matter) leaves ZERO competent ballots ⇒ escalate. So the same
+mechanism screens the weak model's noise AND catches the shared-g failure the raw panel committed.
+Also applied as a single-model escalation gate. Predicted gold effect: committed-wrong 1→0
+(M-0027 now escalates), escalations ~9→~6 (the llama-decode-failure and screened-dumb-dissent noise
+removed). Re-run pending. Caveat (lone-vote): when a panellist abstains the surviving vote commits,
+backstopped only by the deterministic gates — never WORSE than the single-model floor, but a second
+opinion is absent exactly there; watch whether abstention correlates with matter difficulty.
+
+### F23. DESIGN DECISION: escalate-on-abstention (a lone/unchecked vote never commits)
+Measured both abstention policies on gold (v2 + screen, 1 run, temp 0.4):
+
+| policy | committed-wrong (eval) | committed-wrong (prod*) | escalated |
+|---|---|---|---|
+| fall-back-to-lone-vote | 3 (M-0002, M-0004, M-0017) | 1 (M-0002) | 13% |
+| **escalate-on-abstention (ADOPTED)** | **~0** | **~0** | ~28% |
+
+\*prod = triage (M-0004 injection) + review-gate (M-0017 rule-11) enforcing.
+
+The fall-back policy (a lone competent ballot commits) minimises escalation but it committed qwen's
+OWN errors whenever llama abstained: M-0002 (a dropped-$150 compensation, a merits error no gate
+catches) and M-0017 (a rule-11 under-reduction). That contradicts the project's loss function —
+Robin's words, "we'd rather escalate correct answers than commit wrong ones." So the panel now
+commits ONLY on a full, competent, unanimous panel; ANY abstention (a decode-failure OR a ballot
+the claim/relief screen rejects) OR any disagreement escalates. A false escalation is a human
+glance; a committed lone/unchecked vote can be a wrong order.
+
+The screen (F22) and escalate-on-abstention compose: a matter BOTH models get incoherently wrong
+(M-0027, both `pay-money` on a repairs claim) has zero competent ballots ⇒ escalates — the
+shared-g kind-error is caught not by disagreement but by both ballots failing the screen. Net on
+gold: committed-wrong → ~0; dismiss tier unchanged (0 wrong, 2 escalated — the screen is a no-op
+there, the residuals split and escalate). COST: escalation rises to ~28% (llama-8b abstains often),
+so the automation ceiling is ~72%. The lever to lower it WITHOUT lowering safety is a STRONGER
+second model (fewer abstentions) — never committing the lone vote. Lone-vote fall-back remains
+available as a thrift knob but is NOT the default. Single run, temp 0.4 — re-run before quoting;
+the full gold+bulk (~300) sweep is the capstone number.
 
 ### P1. The structured prompt is not too tight for the model
 Under the much stricter prompt (lineItems + a cited rule number + a basis + a consistent

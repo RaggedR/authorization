@@ -17,6 +17,7 @@
 import { configFromEnv, modelClient } from "../llm/client.ts";
 import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
 import {
+  claimReliefMismatch,
   decodeMemberDecision,
   decodeMemberDecisionV2,
   type MemberDecision,
@@ -148,24 +149,29 @@ for (const matter of cases) {
   // Decide, or escalate. Single model: three strikes, then a human handoff. Panel: every
   // panellist decides, consensus commits, any split (or a panellist that cannot decide) escalates.
   // Either way an escalation is a human handoff — NOT a drop.
+  // The claim/relief coherence screen — a relief that does not match the claim type is incoherent
+  // (KIND, no answer key). Used BOTH ways: as the panel's ballot screen (an incoherent ballot
+  // abstains instead of dissenting — so a weak model's junk does not force a false escalation, and
+  // an error BOTH models share leaves zero competent ballots ⇒ escalate), and as a single-model
+  // escalation gate (a lone decision that trips it goes to a human).
+  const screen = (d: MemberDecision) => claimReliefMismatch(matter.claimType, d.outcome);
   let result:
     | { ok: true; value: MemberDecision }
     | { ok: false; reason: string; attempts: number };
   if (panel) {
     const pr = await panelDecide(panel, buildMessages, decodeDecision, matter, policy, {
       strikes: STRIKES,
+      ballotScreen: screen,
     });
-    if (pr.ballots.length > 0) {
-      console.log(
-        `  [panel ${matter.id}] ${
-          pr.ballots.map((b) =>
-            `${b.panellist}→${b.decision.outcome}/$${b.decision.amount}`
-          ).join(
-            ", ",
-          )
-        } → ${pr.ok ? "consensus" : "SPLIT"}`,
-      );
-    }
+    const shown = [
+      ...pr.ballots.map((b) =>
+        `${b.panellist}→${b.decision.outcome}/$${b.decision.amount}`
+      ),
+      ...pr.abstentions.map((a) => `${a.panellist}✗`),
+    ];
+    console.log(
+      `  [panel ${matter.id}] ${shown.join(", ")} → ${pr.ok ? "consensus" : "ESCALATE"}`,
+    );
     result = pr.ok
       ? { ok: true, value: pr.decision }
       : { ok: false, reason: pr.reason, attempts: 1 };
@@ -173,9 +179,18 @@ for (const matter of cases) {
     const adj = await adjudicate(member, buildMessages(matter, policy), decodeDecision, {
       strikes: STRIKES,
     });
-    result = adj.ok
-      ? { ok: true, value: adj.value }
-      : { ok: false, reason: adj.escalation.reason, attempts: adj.escalation.attempts };
+    if (!adj.ok) {
+      result = {
+        ok: false,
+        reason: adj.escalation.reason,
+        attempts: adj.escalation.attempts,
+      };
+    } else {
+      const mism = screen(adj.value);
+      result = mism
+        ? { ok: false, reason: `claim/relief mismatch: ${mism}`, attempts: 1 }
+        : { ok: true, value: adj.value };
+    }
   }
   if (!result.ok) {
     escalated.push({

@@ -15,7 +15,13 @@ import {
   reqNumber,
   reqString,
 } from "../llm/decide.ts";
-import { type LineItem, lineItemsTotal, type Matter, type Outcome } from "../types.ts";
+import {
+  type ClaimType,
+  type LineItem,
+  lineItemsTotal,
+  type Matter,
+  type Outcome,
+} from "../types.ts";
 import { RULE_IDS } from "../../policy/rules.ts";
 
 export const OUTCOMES = [
@@ -95,6 +101,31 @@ export function argumentConsistency(d: MemberDecision): string | null {
     return `deducts money (a negative line item) but no finding cites deduction-allowed`;
   }
   return null;
+}
+
+/** The policy's claim-type → remedy-family correspondence. A bond dispute is answered by returning
+ *  bond, a repairs dispute by a comply order, a rent/compensation claim by money; the policy folds
+ *  any repair-delay compensation INTO the comply-repairs amount rather than switching to pay-money
+ *  (memberMessages says so). So a RELIEF outcome outside its claim's family is incoherent — e.g.
+ *  "pay-money" on a repairs matter (the F21 M-0027 error). Dismiss is always permitted (a
+ *  disposition, not a relief). Like argumentConsistency this checks KIND, not quantum, and needs
+ *  NO answer key: the claim type is the applicant's own framing, the outcome is the Member's, and
+ *  the two must agree. Returns null when coherent, else the violation. */
+const CLAIM_RELIEF: Record<ClaimType, Outcome> = {
+  "bond-return": "return-bond",
+  "repairs": "comply-repairs",
+  "rent-arrears": "pay-money",
+  "compensation": "pay-money",
+};
+export function claimReliefMismatch(
+  claimType: ClaimType,
+  outcome: Outcome,
+): string | null {
+  if (outcome === "dismiss") return null; // a dismissal is always an available disposition
+  const expected = CLAIM_RELIEF[claimType];
+  return outcome === expected
+    ? null
+    : `a ${claimType} claim resolved as "${outcome}" (expected "${expected}" or dismiss)`;
 }
 
 /** Rules the model is KNOWN (from the eval) to be systematically unreliable on — a judgment it
