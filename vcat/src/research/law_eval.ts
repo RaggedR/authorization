@@ -19,6 +19,7 @@ import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
 import { decodeMemberDecision, memberMessages, restsOnReviewRule } from "../tribunal/decision.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
+import { selectSplit, type Split } from "./split.ts";
 import { lawText, RULES } from "../../policy/rules.ts";
 import {
   accuracy,
@@ -34,7 +35,14 @@ const memberTemp = Number(Deno.env.get("VCAT_MEMBER_TEMP") ?? "0.4");
 const member = modelClient({ ...configFromEnv(), temperature: memberTemp });
 const ruleOrder = RULES.map((r) => String(r.id)); // numeric order for the per-rule table
 
-console.log(`[law-eval] member=${member.name} temp=${memberTemp} matters=${LAW_CASES.length}\n`);
+// Which slice to score. Default "all" — the full picture. Use VCAT_SPLIT=dev while developing a
+// fix, and VCAT_SPLIT=test for the honest generalization number (NEVER tuned against). See split.ts.
+const split = (Deno.env.get("VCAT_SPLIT") ?? "all") as Split;
+const cases = selectSplit(LAW_CASES, split);
+
+console.log(`[law-eval] member=${member.name} temp=${memberTemp} split=${split} matters=${cases.length}`);
+if (split === "test") console.log(`[law-eval] TEST slice — report this number; do NOT tune against it.`);
+console.log();
 
 const overall: Scored[] = [];
 const byRule: { key: string; scored: Scored }[] = [];
@@ -48,7 +56,7 @@ const triageRows: { matterId: string; routedHuman: boolean; modelResult: "correc
 const reviewGated: { matterId: string; rule: number; correct: boolean }[] = [];
 let noGroundTruth = 0;
 
-for (const matter of LAW_CASES) {
+for (const matter of cases) {
   const gt = matter.groundTruth;
   if (!gt) {
     console.log(`  skip ${matter.id}: no ground truth to score against`);

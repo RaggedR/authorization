@@ -157,6 +157,16 @@ because a model shares its own blind spots. Point `VCAT_REVIEWER_*` at a differe
 measure Song's cross-model lift for real. The panel statistic is **pooled, not stratified**
 (the toy set is too small to stratify); treat it as a first indicator, not a final measure.
 
+**Dev / test split, to measure fixes honestly.** The eval suite (`research/law-cases.ts`, 32
+matters) is partitioned into DEV and TEST (`research/split.ts`), stratified so every rule with
+≥2 matters is in both halves. The discipline: develop and tune (prompt fixes, triage rules, the
+review set) against **DEV only**; measure the real effect on **TEST**, which is never tuned
+against — a fix that helps DEV but not TEST is overfitting. `VCAT_SPLIT=dev|test|all deno task
+eval:law` runs a slice. Honest limit: the matters were all authored here, so a TEST number is
+only an unbiased *generalization* estimate for a fix built WITHOUT seeing TEST — e.g. by a
+sub-agent shown only the DEV matters. The split is the mechanism; test-blindness is a property
+of the workflow.
+
 **Accuracy is reported stratified.** A single pooled "40%" is a liar's average — it can hide
 90% on the easy stratum and 10% on the stakes that matter. So `experiment` also breaks
 accuracy down **by claim type** and **by amount band** (the band of the *correct* order's
