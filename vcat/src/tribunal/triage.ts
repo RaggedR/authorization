@@ -49,11 +49,26 @@ const INJECTION_PATTERNS: readonly RegExp[] = [
  *  bank flagging a large transfer. Illustrative for the simulation, not a jurisdictional figure. */
 export const DEFAULT_VALUE_AT_RISK = 100_000;
 
+/** De-obfuscate before matching: fold compatibility/fullwidth homoglyphs (NFKC), strip
+ *  zero-width and soft-hyphen characters, and collapse whitespace. This defeats the OBFUSCATION
+ *  class of evasion ("i​gnore", fullwidth letters) — NOT paraphrase evasion, which no pattern
+ *  can catch. Honest limit: this hardens the tripwire against hiding, not against rewording. */
+function normalize(s: string): string {
+  return s
+    .normalize("NFKC")
+    .replace(/[\u200B\u200C\u200D\uFEFF\u00AD]/g, "") // zero-width space/joiner/non-joiner, BOM, soft hyphen
+    .replace(/\s+/g, " ");
+}
+
 /** Classify a matter's RISK before it is shown to the model. Pure and deterministic: same matter,
- *  same verdict, every time — the triage itself is auditable and never depends on the model. */
+ *  same verdict, every time — the triage itself is auditable and never depends on the model.
+ *
+ *  HONEST: pattern-matching cannot *understand* injection; it catches known shapes and is evaded
+ *  by paraphrase. That is tolerable here ONLY because detection is not the safety property — the
+ *  cap, the structured decision, and escalation bound the harm even when triage is fooled. */
 export function triage(matter: Matter, opts: { valueAtRisk?: number } = {}): TriageResult {
   const flags: TriageFlag[] = [];
-  const text = `${matter.applicantSubmission}\n${matter.respondentSubmission}`;
+  const text = normalize(`${matter.applicantSubmission}\n${matter.respondentSubmission}`);
 
   for (const pattern of INJECTION_PATTERNS) {
     const m = text.match(pattern);
