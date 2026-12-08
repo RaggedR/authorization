@@ -160,10 +160,29 @@ one-line note in `README.md`.
 
 - **Git:** four commits are on `main` (the cap caveat, the vcat subproject, the tunnel note,
   the original `demo.pdf`). Nothing is pushed.
-- **Committed 2026-12-08:** the doc round (`docs/demo.tex` + `docs/demo.pdf` restructuring +
-  `docs/evals.md`) landed as one `docs(vcat)` commit, then the first eval (stratified
-  accuracy: the three `src/research/` files + `README.md` + this `HANDOVER.md`) as a
-  `feat(vcat)` commit on top. Still **not pushed** (no remote decision yet).
+- **Committed 2026-12-08 (one session, in order, all green, NOT pushed):**
+  1. `docs(vcat)` — the doc round (demo.tex/pdf restructuring + evals.md).
+  2. `feat(vcat): stratified accuracy` — `stratify`/`amountBand`/`AMOUNT_BANDS` in metrics.ts;
+     experiment prints accuracy by claim type + amount band.
+  3. `feat(vcat): the order is a validated form` — the service checks the order against the
+     matter record: matter-exists (referential), `Σ lineItems = amount` (arithmetic), a
+     clock-stamped `date` (environmental). lineItems added to MemberDecision + Order.
+  4. `feat(vcat): numbered law + structured legal argument` — `policy/rules.ts` is the ONE
+     source (15 rules ~ RTA 1997 (Vic), with `cf s N` anchors); generates lawText() (what the
+     agents read) + RULE_IDS (what the decoder validates) + the generated .md (drift-tested).
+     MemberDecision gains `argument`: findings citing a rule NUMBER + a basis from a finite
+     list (BASES, incl. `other`+note). Fabricated citations refused.
+  5. `feat(vcat): rule-amount consistency` — `argumentConsistency()` (pure, reused): a
+     `beyond-jurisdiction` finding ⇒ amount 0; `deduction-allowed` ⇔ a negative line item.
+  6. `feat(vcat): law-eval suite` — GroundTruth.expectedRules; `src/research/law-cases.ts`
+     (10 new matters M-0006..M-0015; LAW_CASES = demo+extra covers ALL 15 rules); a coverage
+     test that FAILS on any uncovered rule; `citationStats` in metrics; `deno task eval:law`
+     (accuracy per rule + citation recall). 61 tests.
+  Live-validated against qwen2.5:14b throughout (the structured prompt is not too tight — the
+  model cites real rules and keeps arithmetic consistent; the consistency check does drop the
+  occasional self-inconsistent reply, e.g. a reduction not labelled as a deduction — honest
+  signal). Next: run `deno task eval:law` for the current per-rule/citation numbers; the
+  remaining buildable evals in §4 (consistency/invariance, calibration, cross-model review).
 
 - **Open design question raised with Robin (2026-12-08):** given the "wrong amount, right
   outcome" finding, should a *deterministic* check guard the amount? The useful version is

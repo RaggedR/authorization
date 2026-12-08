@@ -32,12 +32,13 @@ A line-by-line walkthrough of the demo and its output is in [`docs/demo.pdf`](do
 ```bash
 deno task demo          # the showpiece: SCRIPTED, deterministic, byte-identical (keyless)
 deno task demo --live   # the real model (local qwen2.5:14b) decides each matter
-deno task test          # 36 hermetic tests (no network — scripted leaf)
+deno task test          # 61 hermetic tests (no network — scripted leaf)
 deno task check         # type-check
 ./verify.sh             # check + test + byte-identical replay (the Definition of Done)
 
 deno task smoke M-0001       # one matter, live model, decoded decision
 deno task experiment         # the research sweep (accuracy, panel failure, review lift)
+deno task eval:law           # the law-eval: accuracy PER RULE + citation recall over every point of law
 ```
 
 The LLM backend is one swappable seam (env, defaults to Kerry's local qwen over the tunnel):
@@ -96,6 +97,30 @@ future work, made real here.
 Escalation reaches a higher ceiling, not an infinite one. M-0005 claims $9,999,999: the
 Member ($50k) is refused, the Senior ($500k) is refused *too*, and the correct resolution —
 dismissal ($0) — is what issues. **Caps bind at every tier.**
+
+## The decision is a validated form, not free prose
+
+A Member does not just return a verdict. It fills a structured form, and the form is checked
+by code that makes no legal judgment of its own — it only enforces that the parts fit:
+
+- **Arithmetic.** The amount must equal the sum of the Member's own `lineItems` (signed
+  deltas). A bare number with no working fails. This catches the error the eval found most
+  often: right outcome, wrong sum.
+- **A cited point of law.** The reasoning is a structured `argument`: each finding cites a
+  **rule number** from the numbered law (`policy/rules.ts` — 15 rules simplified from the real
+  RTA 1997 (Vic)) and a **basis** from a finite list (incl. `other`, which needs a note). A
+  citation to a rule that does not exist is refused — referential integrity against the law,
+  the same check as the matter id.
+- **Rule ↔ amount consistency.** The law cited must fit the money, *without an answer key*: a
+  `beyond-jurisdiction` finding forces the amount to 0; a `deduction-allowed` finding must
+  match a negative line item, and vice-versa.
+- **Referential + environmental.** The order may only decide a matter on file; its date is
+  stamped by the service clock, never the agent.
+
+The law is one source of truth: `rules.ts` generates both the text the agents read and the
+rule numbers the decoder validates, and `deno task eval:law` measures accuracy **per rule**
+plus citation recall over a gold set that exercises **every** point of law (coverage is a
+failing test, not a hope).
 
 ## The two-layer audit — the only way to audit an untrusted decider
 
