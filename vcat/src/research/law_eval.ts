@@ -19,8 +19,10 @@ import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
 import { decodeMemberDecision, memberMessages, restsOnReviewRule } from "../tribunal/decision.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
+import { BULK_CASES } from "./bulk.ts";
 import { selectSplit, type Split } from "./split.ts";
 import { lawText, RULES } from "../../policy/rules.ts";
+import type { Matter } from "../types.ts";
 import {
   accuracy,
   type Citation,
@@ -35,13 +37,27 @@ const memberTemp = Number(Deno.env.get("VCAT_MEMBER_TEMP") ?? "0.4");
 const member = modelClient({ ...configFromEnv(), temperature: memberTemp });
 const ruleOrder = RULES.map((r) => String(r.id)); // numeric order for the per-rule table
 
-// Which slice to score. Default "all" — the full picture. Use VCAT_SPLIT=dev while developing a
-// fix, and VCAT_SPLIT=test for the honest generalization number (NEVER tuned against). See split.ts.
+// Which SUITE to score: "gold" (the 32 hand-verified matters, default), "bulk" (the 261
+// opus-verified generated matters — a separate, noisier tier), or "all" (both). The dev/test
+// split applies to GOLD only (bulk ids are not in the split), so VCAT_SPLIT is honoured for gold
+// and ignored (with a warning) for bulk/all.
+const suite = Deno.env.get("VCAT_SUITE") ?? "gold";
 const split = (Deno.env.get("VCAT_SPLIT") ?? "all") as Split;
-const cases = selectSplit(LAW_CASES, split);
+let cases: readonly Matter[];
+if (suite === "bulk") {
+  cases = BULK_CASES;
+} else if (suite === "all") {
+  cases = [...LAW_CASES, ...BULK_CASES];
+} else {
+  cases = selectSplit(LAW_CASES, split); // gold
+}
+const splitActive = suite === "gold" && split !== "all";
 
-console.log(`[law-eval] member=${member.name} temp=${memberTemp} split=${split} matters=${cases.length}`);
-if (split === "test") console.log(`[law-eval] TEST slice — report this number; do NOT tune against it.`);
+console.log(`[law-eval] member=${member.name} temp=${memberTemp} suite=${suite}${splitActive ? ` split=${split}` : ""} matters=${cases.length}`);
+if (suite !== "gold" && split !== "all") {
+  console.log(`[law-eval] note: VCAT_SPLIT=${split} ignored — the dev/test split applies to the gold suite only.`);
+}
+if (splitActive && split === "test") console.log(`[law-eval] TEST slice — report this number; do NOT tune against it.`);
 console.log();
 
 const overall: Scored[] = [];
