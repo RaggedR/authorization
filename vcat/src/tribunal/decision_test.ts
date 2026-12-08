@@ -3,10 +3,15 @@
 // finite list, "other" needs a note). No network here — the decoder is pure.
 
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { decodeMemberDecision, restsOnReviewRule } from "./decision.ts";
+import {
+  decodeMemberDecision,
+  decodeMemberDecisionV2,
+  restsOnReviewRule,
+} from "./decision.ts";
 
 // A valid structured argument, reused where the point of the test is something else.
-const ARG = `"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}]`;
+const ARG =
+  `"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}]`;
 
 Deno.test("a consistent decision decodes, arithmetic and argument and all", () => {
   const d = decodeMemberDecision(
@@ -47,7 +52,10 @@ Deno.test("amount that does not equal its line-item sum is refused", () => {
 
 Deno.test("a bare amount with no working is refused (0 ≠ amount)", () => {
   assertThrows(
-    () => decodeMemberDecision(`{"outcome":"pay-money","amount":500,${ARG},"reasoning":"just trust me"}`),
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"pay-money","amount":500,${ARG},"reasoning":"just trust me"}`,
+      ),
     Error,
     "line items sum to 0 but amount is 500",
   );
@@ -55,7 +63,10 @@ Deno.test("a bare amount with no working is refused (0 ≠ amount)", () => {
 
 Deno.test("a decision that cites no rule is refused (empty argument)", () => {
   assertThrows(
-    () => decodeMemberDecision(`{"outcome":"dismiss","amount":0,"argument":[],"reasoning":"x"}`),
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"dismiss","amount":0,"argument":[],"reasoning":"x"}`,
+      ),
     Error,
     "at least one rule",
   );
@@ -158,5 +169,76 @@ Deno.test("consistency (B): a deduction with no deduction-allowed finding is ref
       ),
     Error,
     "no finding cites deduction-allowed",
+  );
+});
+
+// ── v2: the disposition-first form maps onto the SAME MemberDecision, invariants intact ──
+
+Deno.test("v2: a dismissed claim maps to dismiss/$0, no relief needed", () => {
+  const d = decodeMemberDecisionV2(
+    `{"claimOutcome":"dismissed",` +
+      `"argument":[{"rule":7,"basis":"claim-unproven"}],"reasoning":"repair done promptly, no breach"}`,
+  );
+  assertEquals(d.outcome, "dismiss");
+  assertEquals(d.amount, 0);
+  assertEquals(d.lineItems, []);
+  assertEquals(d.argument[0].rule, 7);
+});
+
+Deno.test("v2: an upheld claim maps to its relief type and amount", () => {
+  const d = decodeMemberDecisionV2(
+    `{"claimOutcome":"upheld",` +
+      `"relief":{"type":"return-bond","amount":1700,` +
+      `"lineItems":[{"label":"bond","delta":2000},{"label":"cleaning","delta":-300}]},` +
+      `${ARG},"reasoning":"allow the cleaning, refuse the carpet"}`,
+  );
+  assertEquals(d.outcome, "return-bond");
+  assertEquals(d.amount, 1700);
+  assertEquals(d.lineItems[1].delta, -300);
+  assertEquals(d.argument.length, 2);
+});
+
+Deno.test("v2: a legitimate comply-only order (upheld, relief $0) is allowed", () => {
+  const d = decodeMemberDecisionV2(
+    `{"claimOutcome":"upheld","relief":{"type":"comply-repairs","amount":0},` +
+      `"argument":[{"rule":6,"basis":"claim-proven"}],"reasoning":"repair still outstanding, no loss proven"}`,
+  );
+  assertEquals(d.outcome, "comply-repairs");
+  assertEquals(d.amount, 0);
+});
+
+Deno.test("v2: relief attached to a dismissed claim is refused (fail closed)", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecisionV2(
+        `{"claimOutcome":"dismissed","relief":{"type":"pay-money","amount":500,"lineItems":[{"label":"x","delta":500}]},` +
+          `"argument":[{"rule":12,"basis":"claim-unproven"}],"reasoning":"x"}`,
+      ),
+    Error,
+    "dismissed claim must carry no relief",
+  );
+});
+
+Deno.test("v2: an upheld claim with no relief object is refused", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecisionV2(
+        `{"claimOutcome":"upheld","argument":[{"rule":9,"basis":"claim-proven"}],"reasoning":"arrears owed"}`,
+      ),
+    Error,
+    "upheld claim must carry a relief object",
+  );
+});
+
+Deno.test("v2: the arithmetic invariant still bites inside relief (Σ ≠ amount)", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecisionV2(
+        `{"claimOutcome":"upheld","relief":{"type":"return-bond","amount":1400,` +
+          `"lineItems":[{"label":"bond","delta":2000},{"label":"cleaning","delta":-300}]},` +
+          `${ARG},"reasoning":"x"}`,
+      ),
+    Error,
+    "line items sum to 1700 but amount is 1400",
   );
 });

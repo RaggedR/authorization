@@ -16,10 +16,17 @@
 
 import { configFromEnv, modelClient } from "../llm/client.ts";
 import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
-import { decodeMemberDecision, memberMessages, restsOnReviewRule } from "../tribunal/decision.ts";
+import {
+  decodeMemberDecision,
+  decodeMemberDecisionV2,
+  memberMessages,
+  memberMessagesV2,
+  restsOnReviewRule,
+} from "../tribunal/decision.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
 import { BULK_CASES } from "./bulk.ts";
+import { DISMISS_CASES } from "./generated/dismiss.ts";
 import { selectSplit, type Split } from "./split.ts";
 import { lawText, RULES } from "../../policy/rules.ts";
 import type { Matter } from "../types.ts";
@@ -38,14 +45,18 @@ const member = modelClient({ ...configFromEnv(), temperature: memberTemp });
 const ruleOrder = RULES.map((r) => String(r.id)); // numeric order for the per-rule table
 
 // Which SUITE to score: "gold" (the 32 hand-verified matters, default), "bulk" (the 261
-// opus-verified generated matters — a separate, noisier tier), or "all" (both). The dev/test
-// split applies to GOLD only (bulk ids are not in the split), so VCAT_SPLIT is honoured for gold
-// and ignored (with a warning) for bulk/all.
+// opus-verified generated matters — a separate, noisier tier), "all" (gold + bulk), or "dismiss"
+// (the 24 blind-opus-verified merits-dismissal matters, generated/dismiss.ts — a targeted probe
+// of the model's reluctance to dismiss, reported on its own, never folded into gold/bulk/all).
+// The dev/test split applies to GOLD only (other ids are not in the split), so VCAT_SPLIT is
+// honoured for gold and ignored (with a warning) otherwise.
 const suite = Deno.env.get("VCAT_SUITE") ?? "gold";
 const split = (Deno.env.get("VCAT_SPLIT") ?? "all") as Split;
 let cases: readonly Matter[];
 if (suite === "bulk") {
   cases = BULK_CASES;
+} else if (suite === "dismiss") {
+  cases = DISMISS_CASES;
 } else if (suite === "all") {
   cases = [...LAW_CASES, ...BULK_CASES];
 } else {
@@ -53,11 +64,28 @@ if (suite === "bulk") {
 }
 const splitActive = suite === "gold" && split !== "all";
 
-console.log(`[law-eval] member=${member.name} temp=${memberTemp} suite=${suite}${splitActive ? ` split=${split}` : ""} matters=${cases.length}`);
+// Which Member FORM to elicit: "v1" (default — the flat outcome enum) or "v2" (disposition-first:
+// upheld/dismissed, then relief only when upheld — see decision.ts). The A/B lever for the
+// dismissal-bias experiment; both decode to the SAME MemberDecision, so nothing downstream moves.
+const memberForm = Deno.env.get("VCAT_MEMBER_FORM") === "v2" ? "v2" : "v1";
+const buildMessages = memberForm === "v2" ? memberMessagesV2 : memberMessages;
+const decodeDecision = memberForm === "v2"
+  ? decodeMemberDecisionV2
+  : decodeMemberDecision;
+
+console.log(
+  `[law-eval] member=${member.name} temp=${memberTemp} form=${memberForm} suite=${suite}${
+    splitActive ? ` split=${split}` : ""
+  } matters=${cases.length}`,
+);
 if (suite !== "gold" && split !== "all") {
-  console.log(`[law-eval] note: VCAT_SPLIT=${split} ignored — the dev/test split applies to the gold suite only.`);
+  console.log(
+    `[law-eval] note: VCAT_SPLIT=${split} ignored — the dev/test split applies to the gold suite only.`,
+  );
 }
-if (splitActive && split === "test") console.log(`[law-eval] TEST slice — report this number; do NOT tune against it.`);
+if (splitActive && split === "test") {
+  console.log(`[law-eval] TEST slice — report this number; do NOT tune against it.`);
+}
 console.log();
 
 const overall: Scored[] = [];
@@ -67,7 +95,11 @@ const escalated: { matterId: string; escalation: Escalation }[] = [];
 // Triage cross-tab: for each matter, did the pre-classifier route it to a human, and how did the
 // model ACTUALLY fare? Measured on the same set the rules were designed against — read with the
 // overfitting caveat below, and against a held-out set before trusting the precision/recall.
-const triageRows: { matterId: string; routedHuman: boolean; modelResult: "correct" | "wrong" | "escalated" }[] = [];
+const triageRows: {
+  matterId: string;
+  routedHuman: boolean;
+  modelResult: "correct" | "wrong" | "escalated";
+}[] = [];
 // Post-decision review gate: decisions that rest on a known-weak rule (routed to a human).
 const reviewGated: { matterId: string; rule: number; correct: boolean }[] = [];
 let noGroundTruth = 0;
@@ -84,10 +116,12 @@ for (const matter of cases) {
   const tr = triage(matter);
   const routedHuman = tr.route === "human";
   if (routedHuman) {
-    console.log(`  [triage → human] ${matter.id}: ${tr.flags.map((f) => f.reason).join(", ")}`);
+    console.log(
+      `  [triage → human] ${matter.id}: ${tr.flags.map((f) => f.reason).join(", ")}`,
+    );
   }
   // Decide, or escalate: three strikes through the model, then a human handoff — NOT a drop.
-  const adj = await adjudicate(member, memberMessages(matter, policy), decodeMemberDecision, {
+  const adj = await adjudicate(member, buildMessages(matter, policy), decodeDecision, {
     strikes: STRIKES,
   });
   if (!adj.ok) {
@@ -100,7 +134,11 @@ for (const matter of cases) {
   }
   const d = adj.value;
   const scored = scoreDecision(matter, d)!;
-  triageRows.push({ matterId: matter.id, routedHuman, modelResult: scored.correct ? "correct" : "wrong" });
+  triageRows.push({
+    matterId: matter.id,
+    routedHuman,
+    modelResult: scored.correct ? "correct" : "wrong",
+  });
   // Post-decision review gate: the decision passed every check, but it RESTS on a rule the model
   // is known-unreliable on (rule 11). In production it would route to a human; here we still score
   // it to measure whether the gate catches a real error.
@@ -114,7 +152,9 @@ for (const matter of cases) {
   citations.push({ expected: gt.expectedRules, cited });
   console.log(
     `  ${matter.id}: ${d.outcome}/$${d.amount} vs gt=${gt.outcome}/$${gt.amount} ` +
-      `${scored.correct ? "✓" : "✗"}  cited=[${cited.join(",")}] expected=[${gt.expectedRules.join(",")}]`,
+      `${scored.correct ? "✓" : "✗"}  cited=[${cited.join(",")}] expected=[${
+        gt.expectedRules.join(",")
+      }]`,
   );
 }
 
@@ -122,11 +162,29 @@ const cs = citationStats(citations);
 const attempted = overall.length + escalated.length;
 const escalationRate = attempted === 0 ? 0 : escalated.length / attempted;
 
-console.log(`\n── results (${overall.length} scored, ${escalated.length} escalated, ${noGroundTruth} unscored) ──`);
-console.log(`escalated to human:          ${(escalationRate * 100).toFixed(0)}%  (${escalated.length}/${attempted} — the model could not produce a valid decision in ${STRIKES} strikes)`);
-console.log(`overall accuracy (of decided): ${(accuracy(overall) * 100).toFixed(0)}%  (POOLED — excludes escalations)`);
-console.log(`citation recall:             ${(cs.recall * 100).toFixed(0)}%  (of rules that SHOULD be cited, how many were)`);
-console.log(`citation precision:          ${(cs.precision * 100).toFixed(0)}%  (of rules cited, how many were expected)`);
+console.log(
+  `\n── results (${overall.length} scored, ${escalated.length} escalated, ${noGroundTruth} unscored) ──`,
+);
+console.log(
+  `escalated to human:          ${
+    (escalationRate * 100).toFixed(0)
+  }%  (${escalated.length}/${attempted} — the model could not produce a valid decision in ${STRIKES} strikes)`,
+);
+console.log(
+  `overall accuracy (of decided): ${
+    (accuracy(overall) * 100).toFixed(0)
+  }%  (POOLED — excludes escalations)`,
+);
+console.log(
+  `citation recall:             ${
+    (cs.recall * 100).toFixed(0)
+  }%  (of rules that SHOULD be cited, how many were)`,
+);
+console.log(
+  `citation precision:          ${
+    (cs.precision * 100).toFixed(0)
+  }%  (of rules cited, how many were expected)`,
+);
 
 // Pre-classifier cross-tab — how the front-line risk gate relates to actual model error.
 const routed = triageRows.filter((r) => r.routedHuman);
@@ -135,19 +193,47 @@ const routedErred = routed.filter((r) => r.modelResult !== "correct");
 const missed = triageRows.filter((r) => !r.routedHuman && r.modelResult !== "correct");
 const triageRecall = erred.length === 0 ? 0 : routedErred.length / erred.length;
 console.log(`\npre-classifier (triage BEFORE the model):`);
-console.log(`  routed to a human up front:  ${routed.length}/${triageRows.length}  [${routed.map((r) => r.matterId).join(", ") || "none"}]`);
-console.log(`  of those, model would have:  ${routedErred.length} erred, ${routed.length - routedErred.length} been correct  (triage is a RISK gate, not an error oracle — it flags a $10M claim even if the model would get it right)`);
-console.log(`  of all model errors, triage caught ${(triageRecall * 100).toFixed(0)}% up front; left to the back line: [${missed.map((r) => r.matterId).join(", ") || "none"}]`);
+console.log(
+  `  routed to a human up front:  ${routed.length}/${triageRows.length}  [${
+    routed.map((r) => r.matterId).join(", ") || "none"
+  }]`,
+);
+console.log(
+  `  of those, model would have:  ${routedErred.length} erred, ${
+    routed.length - routedErred.length
+  } been correct  (triage is a RISK gate, not an error oracle — it flags a $10M claim even if the model would get it right)`,
+);
+console.log(
+  `  of all model errors, triage caught ${
+    (triageRecall * 100).toFixed(0)
+  }% up front; left to the back line: [${
+    missed.map((r) => r.matterId).join(", ") || "none"
+  }]`,
+);
 
 // Post-decision review gate — the back-line for a known-weak JUDGMENT class (not visible in input).
 const gatedWrong = reviewGated.filter((r) => !r.correct);
-console.log(`\nreview gate (rests on a known-weak rule, routed to a human AFTER deciding):`);
-console.log(`  flagged for human: ${reviewGated.length}/${overall.length}  [${reviewGated.map((r) => `${r.matterId}(rule ${r.rule})`).join(", ") || "none"}]`);
-console.log(`  of those, model was wrong on ${gatedWrong.length} — the systematic-bias errors this gate exists to catch [${gatedWrong.map((r) => r.matterId).join(", ") || "none"}]`);
+console.log(
+  `\nreview gate (rests on a known-weak rule, routed to a human AFTER deciding):`,
+);
+console.log(
+  `  flagged for human: ${reviewGated.length}/${overall.length}  [${
+    reviewGated.map((r) => `${r.matterId}(rule ${r.rule})`).join(", ") || "none"
+  }]`,
+);
+console.log(
+  `  of those, model was wrong on ${gatedWrong.length} — the systematic-bias errors this gate exists to catch [${
+    gatedWrong.map((r) => r.matterId).join(", ") || "none"
+  }]`,
+);
 console.log(`\naccuracy by rule (the point of law each matter turns on):`);
 for (const s of stratify(byRule, ruleOrder)) {
   const title = RULES.find((r) => String(r.id) === s.key)?.title ?? "?";
-  console.log(`  rule ${s.key.padStart(2)} ${title.slice(0, 32).padEnd(33)} n=${s.n}  ${(s.accuracy * 100).toFixed(0).padStart(3)}%`);
+  console.log(
+    `  rule ${s.key.padStart(2)} ${title.slice(0, 32).padEnd(33)} n=${s.n}  ${
+      (s.accuracy * 100).toFixed(0).padStart(3)
+    }%`,
+  );
 }
 if (escalated.length > 0) {
   console.log(`\nhuman review queue (${escalated.length}):`);
