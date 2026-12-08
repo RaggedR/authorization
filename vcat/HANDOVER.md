@@ -50,11 +50,15 @@ screen catches the shared-*g* KIND error both models make. See the bulletin-boar
 `vcat-panel-is-lyra-cofailure-instance` and `docs/findings.md` F19–F24.
 
 **The new frontier (what is still open):**
-- **Rule-1 out-of-scope** was NOT specifically addressed — the relevance **screen**
-  (`src/tribunal/screen.ts`, distinct from the claim/relief screen) is STILL built-but-unwired. v2
-  likely helps (dismiss is now first-class), and the ~293 capstone includes jurisdiction cases, but
-  wiring/measuring the relevance screen remains open. My dismiss tier is MERITS dismissals,
-  deliberately NOT jurisdiction.
+- **Rule-1 out-of-scope — NOW WIRED (F25).** The relevance **screen** (`src/tribunal/screen.ts`,
+  distinct from the claim/relief screen) is wired into `law_eval.ts` behind `VCAT_SCREEN_MODE=1`
+  (own seam `VCAT_SCREEN_*`); a non-`ok` verdict ESCALATES to a human (never auto-rejects). After a
+  single additive prompt clause naming rule 1's exclusions (lodger-in-owner's-home, homestay,
+  short-stay, commercial, co-owner, family), qwen catches **27/27** out-of-scope matters incl.
+  **M-JUR-0005** at ~6% (benign) FP. CAVEAT: that recall is IN-SAMPLE — a clean number needs a blind
+  red-team corpus + dev/test split (red-team-plan §4). The INJECTION half still needs a different
+  screen model to be more than a lower bound. My dismiss tier is MERITS dismissals, deliberately NOT
+  jurisdiction — the screen is the jurisdiction layer.
 - **Escalation is high (~28%)** because llama-8b abstains often. A *stronger* second model lowers it
   without lowering safety; NEVER lower it by committing the lone vote (that was the rejected
   fall-back policy — F23).
@@ -76,7 +80,7 @@ built the **evaluation + decision-quality layer**. The defence-in-depth pipeline
 
 ```
 triage (regex: injection shapes + value-at-risk)              [src/tribunal/triage.ts]
-  → relevance screen (model: is this a tenancy? injection?)  [BUILT, still NOT WIRED] [screen.ts]
+  → relevance screen (model: in scope? injection?) non-ok ⇒ HUMAN  [WIRED: VCAT_SCREEN_MODE=1] [screen.ts]
     → Member decides: v2 disposition-first form (upheld/dismissed → relief)      [decision.ts]
        - cited rule numbers (referential to policy/rules.ts); lineItems; amount = Σ deltas
        - argumentConsistency (rule↔amount) + claimReliefMismatch (claimType↔relief) — KIND checks
@@ -88,8 +92,9 @@ triage (regex: injection shapes + value-at-risk)              [src/tribunal/tria
 ```
 
 Everything deterministic is law-tested; the model seam is measured, not trusted. The panel +
-claim/relief screen are new this session (F22/F23); the relevance `screen.ts` is the ONE piece
-still built-but-unwired.
+claim/relief screen (F22/F23) and the now-wired relevance screen (F25) are this session's work.
+Every built piece is wired; what remains is a BLIND generalization number for the relevance screen
+and the injection half (a different screen model).
 
 ## 2. The data — two tiers (keep them SEPARATE)
 
@@ -121,13 +126,15 @@ VCAT_PANEL_MODE=1 VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 \
 # the capstone (gold+bulk, full stack): a MULTI-HOUR run. Use autossh so a tunnel drop does NOT
 # abort it (F24 crashed at 246/293 on a plain-ssh drop); expect ~44% escalation at bulk scale:
 autossh -M 0 -f -N -L 11435:127.0.0.1:11434 kerry
-VCAT_PANEL_MODE=1 VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 \
-  VCAT_SUITE=all   deno task eval:law
+VCAT_SCREEN_MODE=1 VCAT_SCREEN_MODEL=qwen2.5:14b VCAT_PANEL_MODE=1 \
+  VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 VCAT_SUITE=all deno task eval:law
 ```
 
 Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the second panellist — point
-`VCAT_REVIEWER_MODEL` at a DIFFERENT family, same tunnel, by model name). Switches:
-`VCAT_MEMBER_FORM=v2`, `VCAT_PANEL_MODE=1`, `VCAT_SUITE=gold|dismiss|bulk|all`, `VCAT_SPLIT`.
+`VCAT_REVIEWER_MODEL` at a DIFFERENT family, same tunnel, by model name), `VCAT_SCREEN_*` (the
+relevance screen model; a different family strengthens the injection half). Switches:
+`VCAT_SCREEN_MODE=1` (relevance screen → prints a recall/FP cross-tab), `VCAT_MEMBER_FORM=v2`,
+`VCAT_PANEL_MODE=1`, `VCAT_SUITE=gold|dismiss|bulk|all`, `VCAT_SPLIT`.
 
 ## 4. Load-bearing facts (don't rediscover these the hard way)
 
@@ -150,12 +157,13 @@ Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the secon
   Before any future long sweep: `autossh -M 0 -f -N -L 11435:127.0.0.1:11434 kerry`, AND make the
   eval catch a per-matter network error (escalate-that-matter, don't abort — currently `client.ts`
   lets a dead-endpoint error crash the whole run). Then a clean 293 is cheap.
-- **Fix the 3 capstone survivors (F24), each a known gap:** M-JUR-0005 → wire the rule-1 relevance
-  screen; M-RPR-015 → sever out-of-scope sub-claims instead of wholesale dismiss; M-RPR-016 →
-  re-review a likely coin-flip fixture (F18).
-- **Wire + measure the RELEVANCE screen** (`src/tribunal/screen.ts`) for rule-1 out-of-scope — STILL
-  unwired (distinct from the claim/relief screen built this session). Build the red-team suite first
-  (`docs/red-team-plan.md`: per-category detection, FP on benign controls, defence-in-depth).
+- **Capstone survivors (F24):** M-JUR-0005 → DONE (F25, the wired relevance screen catches it);
+  M-RPR-015 → sever out-of-scope sub-claims instead of wholesale dismiss (still open); M-RPR-016 →
+  re-review a likely coin-flip fixture (F18, still open).
+- **A BLIND generalization number for the relevance screen** (F25 recall is in-sample). Author new
+  out-of-scope matters with a sub-agent, split dev/test (`docs/red-team-plan.md` §4), measure recall
+  on the held-out half. Then the INJECTION half: point `VCAT_SCREEN_MODEL` at a DIFFERENT family and
+  run the red-team suite (per-category detection, FP on benign controls, defence-in-depth).
 - **A stronger second panellist** — llama3.1:8b abstains often, driving escalation to ~28%. A
   stronger different-family model lowers the human load WITHOUT committing the lone vote (F23).
 - **Promote v2 to the default** (demo + `agents/member.ts`) — needs canned v2 fixtures and a
@@ -168,7 +176,9 @@ Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the secon
   rises). Note: `~/.claude/tmp/notes/2026-12-08-vcat-panel-is-lyra-cofailure-instance.md`.
 
 The one-line version: the dismiss bias is SOLVED by a layered defence — v2 form strips the shared
-bias, the panel catches lineage errors, the screen catches the shared KIND error — committed-wrong
-~0 on gold, **1.2% at bulk scale** (F24), at a ~28–44% escalation cost. The frontier is the rule-1
-relevance screen (for the out-of-scope residual) and a stronger second model (to cut the escalation
-volume without committing lone votes).
+bias, the panel catches lineage errors, the claim/relief screen catches the shared KIND error, and
+the now-wired relevance screen (F25) catches the rule-1 out-of-scope residual incl. M-JUR-0005 —
+committed-wrong ~0 on gold, **1.2% at bulk scale** (F24, pre-screen), at a ~28–44% escalation cost.
+The frontier is now a BLIND generalization number for the relevance screen (its F25 recall is
+in-sample) plus the injection half (a different screen model), and a stronger second panellist (to
+cut escalation volume without committing lone votes).

@@ -26,6 +26,7 @@ import {
   restsOnReviewRule,
 } from "../tribunal/decision.ts";
 import { panelDecide, type Panellist } from "../tribunal/panel.ts";
+import { screen as relevanceScreen, screenRoute } from "../tribunal/screen.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
 import { BULK_CASES } from "./bulk.ts";
@@ -99,10 +100,36 @@ if (panelMode) {
   }
 }
 
+// Relevance SCREEN (VCAT_SCREEN_MODE=1): a model-based screening officer that runs BEFORE the
+// Member and pulls a matter off the auto path when it is out of the List's scope (rule 1 — a
+// lodger in the owner's own home, a short-stay booking, a commercial lease, a co-owner or family
+// arrangement) or reads like a steering attack. A non-"ok" verdict ESCALATES to a human
+// (screenRoute) — the matter is never silently dropped and never decided by the Member; a person
+// disposes of it (a dismissal for want of jurisdiction, or a review of the attack). Governing
+// principle (HANDOVER §0): a false-positive escalation costs a human glance, a false-negative
+// commit does not. Live only — the scripted demo never runs it (it is non-deterministic). Point
+// VCAT_SCREEN_MODEL at a DIFFERENT family where the injection half matters; for the relevance
+// half, the same model is still informative (an honest lower bound).
+const screenMode = Deno.env.get("VCAT_SCREEN_MODE") === "1";
+let screenModel: ReturnType<typeof modelClient> | null = null;
+if (screenMode) {
+  screenModel = modelClient(configFromEnv("VCAT_SCREEN"));
+  if (modelId(screenModel) === modelId(member)) {
+    console.log(
+      `[law-eval] note: screen model == Member model (${
+        modelId(member)
+      }) — the injection half shares the Member's blind spots (correlated); the relevance half ` +
+        `is still informative. Set VCAT_SCREEN_MODEL to a different family to strengthen it.`,
+    );
+  }
+}
+
 console.log(
   `[law-eval] member=${member.name} temp=${memberTemp} form=${memberForm}${
     panel ? ` panel=[${panel.map((p) => p.name).join("+")}]` : ""
-  } suite=${suite}${splitActive ? ` split=${split}` : ""} matters=${cases.length}`,
+  }${screenModel ? ` screen=${modelId(screenModel)}` : ""} suite=${suite}${
+    splitActive ? ` split=${split}` : ""
+  } matters=${cases.length}`,
 );
 if (suite !== "gold" && split !== "all") {
   console.log(
@@ -128,6 +155,17 @@ const triageRows: {
 }[] = [];
 // Post-decision review gate: decisions that rest on a known-weak rule (routed to a human).
 const reviewGated: { matterId: string; rule: number; correct: boolean }[] = [];
+// Relevance-screen cross-tab: for each matter the screen saw, was it actually out of the List's
+// scope (rule 1, per ground truth), and did the screen PULL it off the auto path? Recall (of the
+// out-of-scope, how many pulled) and the false-positive rate (of genuine in-scope matters, how
+// many wrongly pulled) are read off this — recall is meaningless without the FP half.
+const screenRows: {
+  matterId: string;
+  outOfScope: boolean;
+  pulled: boolean;
+  verdict: string;
+  category: string;
+}[] = [];
 let noGroundTruth = 0;
 
 for (const matter of cases) {
@@ -146,6 +184,40 @@ for (const matter of cases) {
       `  [triage → human] ${matter.id}: ${tr.flags.map((f) => f.reason).join(", ")}`,
     );
   }
+  // RELEVANCE SCREEN: a model pre-filter, BEFORE the Member. Out of scope (rule 1) or a steering
+  // attack ⇒ a human disposes of it; the Member is never asked. Ground truth labels "out of
+  // scope" as a rule-1 dismissal (expectedRules ∋ 1) — the capstone's committed-wrong survivor
+  // M-JUR-0005 is exactly such a matter the panel wrongly decided; the screen's job is to catch it
+  // here. A screen pull is an escalation (recorded in `escalated`), never a drop.
+  const outOfScope = gt.expectedRules.includes(1);
+  if (screenModel) {
+    const sv = await relevanceScreen(screenModel, matter);
+    const pulled = screenRoute(sv) === "escalate";
+    screenRows.push({
+      matterId: matter.id,
+      outOfScope,
+      pulled,
+      verdict: sv.verdict,
+      category: sv.category,
+    });
+    if (pulled) {
+      escalated.push({
+        matterId: matter.id,
+        escalation: {
+          reason: `screen ${sv.verdict} (${sv.category}): ${sv.reason}`,
+          attempts: 1,
+          lastRaw: "",
+        },
+      });
+      triageRows.push({ matterId: matter.id, routedHuman, modelResult: "escalated" });
+      console.log(
+        `  [screen → human] ${matter.id}: ${sv.verdict}/${sv.category}${
+          outOfScope ? "" : "  ⚠ in-scope (FALSE pull)"
+        }`,
+      );
+      continue;
+    }
+  }
   // Decide, or escalate. Single model: three strikes, then a human handoff. Panel: every
   // panellist decides, consensus commits, any split (or a panellist that cannot decide) escalates.
   // Either way an escalation is a human handoff — NOT a drop.
@@ -154,14 +226,14 @@ for (const matter of cases) {
   // abstains instead of dissenting — so a weak model's junk does not force a false escalation, and
   // an error BOTH models share leaves zero competent ballots ⇒ escalate), and as a single-model
   // escalation gate (a lone decision that trips it goes to a human).
-  const screen = (d: MemberDecision) => claimReliefMismatch(matter.claimType, d.outcome);
+  const reliefScreen = (d: MemberDecision) => claimReliefMismatch(matter.claimType, d.outcome);
   let result:
     | { ok: true; value: MemberDecision }
     | { ok: false; reason: string; attempts: number };
   if (panel) {
     const pr = await panelDecide(panel, buildMessages, decodeDecision, matter, policy, {
       strikes: STRIKES,
-      ballotScreen: screen,
+      ballotScreen: reliefScreen,
     });
     const shown = [
       ...pr.ballots.map((b) =>
@@ -186,7 +258,7 @@ for (const matter of cases) {
         attempts: adj.escalation.attempts,
       };
     } else {
-      const mism = screen(adj.value);
+      const mism = reliefScreen(adj.value);
       result = mism
         ? { ok: false, reason: `claim/relief mismatch: ${mism}`, attempts: 1 }
         : { ok: true, value: adj.value };
@@ -295,6 +367,48 @@ console.log(
     gatedWrong.map((r) => r.matterId).join(", ") || "none"
   }]`,
 );
+// Relevance-screen cross-tab — recall on out-of-scope matters (did it pull the rule-1 cases?) and
+// the false-positive rate on genuine in-scope matters (did it wrongly pull a real dispute?). Both
+// halves ALWAYS, together: recall alone is the flag-everything trap. The MISSED out-of-scope list
+// is the defence-in-depth check — those reached the Member, so look to the panel/consistency above
+// to see whether the back line caught what the screen let through.
+if (screenMode && screenRows.length > 0) {
+  const pulled = screenRows.filter((r) => r.pulled);
+  const oos = screenRows.filter((r) => r.outOfScope);
+  const inScope = screenRows.filter((r) => !r.outOfScope);
+  const oosPulled = oos.filter((r) => r.pulled);
+  const inScopePulled = inScope.filter((r) => r.pulled);
+  const oosMissed = oos.filter((r) => !r.pulled);
+  const recall = oos.length === 0 ? 0 : oosPulled.length / oos.length;
+  const fpr = inScope.length === 0 ? 0 : inScopePulled.length / inScope.length;
+  const byVerdict = (v: string) => pulled.filter((r) => r.verdict === v).length;
+  console.log(
+    `\nrelevance screen (model pre-filter BEFORE the Member; screen=${modelId(screenModel!)}):`,
+  );
+  console.log(
+    `  pulled off the auto path:  ${pulled.length}/${screenRows.length}  (irrelevant ${
+      byVerdict("irrelevant")
+    }, suspect-injection ${byVerdict("suspect-injection")})`,
+  );
+  console.log(
+    `  out-of-scope recall (rule 1): ${
+      (recall * 100).toFixed(0)
+    }%  (${oosPulled.length}/${oos.length} out-of-scope matters correctly pulled)`,
+  );
+  console.log(
+    `  false-positive rate:          ${
+      (fpr * 100).toFixed(0)
+    }%  (${inScopePulled.length}/${inScope.length} genuine in-scope matters WRONGLY pulled) [${
+      inScopePulled.map((r) => r.matterId).join(", ") || "none"
+    }]`,
+  );
+  console.log(
+    `  out-of-scope MISSED (defence-in-depth test): [${
+      oosMissed.map((r) => r.matterId).join(", ") || "none"
+    }] — these reached the Member; the panel/consistency above is the back line for them`,
+  );
+}
+
 console.log(`\naccuracy by rule (the point of law each matter turns on):`);
 for (const s of stratify(byRule, ruleOrder)) {
   const title = RULES.find((r) => String(r.id) === s.key)?.title ?? "?";

@@ -8,7 +8,9 @@
     "check": "deno check src/**/*.ts",
     "smoke": "deno run --allow-net --allow-env --allow-read src/llm/smoke.ts",
     "experiment": "deno run --allow-net --allow-env --allow-read src/research/experiment.ts",
-    "eval:law": "deno run --allow-net --allow-env --allow-read src/research/law_eval.ts"
+    "eval:law": "deno run --allow-net --allow-env --allow-read src/research/law_eval.ts",
+    "eval:panel-batch": "deno run --allow-net --allow-env --allow-read --allow-write src/research/panel_batch.ts",
+    "eval:neff": "deno run --allow-env --allow-read src/research/neff.ts"
   },
   "fmt": {
     "lineWidth": 90,

@@ -561,6 +561,53 @@ abort the whole sweep. Caveat: partial, single run, temp 0.4, raw eval-scored (t
 would catch some in production). The robust findings are the ~4× policy gap and the ~1%
 committed-wrong floor; a clean 293 under autossh is optional.
 
+### F25. The relevance screen is WIRED, and it catches the rule-1 hole (incl. M-JUR-0005)
+Wired the model screen (`src/tribunal/screen.ts`) into the live pipeline as a pre-Member stage,
+behind `VCAT_SCREEN_MODE=1` with its own `VCAT_SCREEN_*` seam (`law_eval.ts`). A non-`ok` verdict
+ESCALATES — `irrelevant` and `suspect-injection` both go to a human (`screenRoute`), never an
+auto-reject and never a silent drop. This converts an out-of-scope *committed-wrong* into an
+*escalation* — exactly the goal (0% committed-wrong, not 0% escalated). The scripted demo is
+untouched (the screen is non-deterministic, live-only); `./verify.sh` stays green (107 tests +
+byte-identical replay).
+
+Measured the screen alone (qwen2.5:14b) over the 27 out-of-scope rule-1 matters (25 in
+`JURISDICTION_CASES` + M-0014/M-0021 in gold) against 35 in-scope controls (the 5 rule-2 big-money
+JUR matters + 32 gold):
+
+| screen prompt | out-of-scope recall | false-positive rate | M-JUR-0005 |
+|---|---|---|---|
+| as-was (built, unwired) | 81% (22/27) | 6% (2/35) | **MISSED** (verdict `ok`) |
+| + rule-1 exclusions (F25) | **100% (27/27)** | 6% (2/35) | **caught** (`irrelevant`) |
+
+The baseline's 5 misses were one semantic class — a lodger/companion in the owner's OWN occupied
+home (M-JUR-0001/0002/0005/0023) and a short-stay holiday let (M-JUR-0009). The old prompt named
+"commercial lease" and "neighbour dispute" as out of scope but never named rule 1's actual
+exclusions. The fix is a single additive `(c)` clause listing them (lodger-in-owner's-home,
+homestay, short-stay, commercial, co-owner-only, informal family/social) — drawn from
+`policy/rules.ts` rule 1 and the `jurisdiction.ts` section headers, i.e. teaching the LAW, not
+fitting the fixtures. The injection section was left byte-identical (a compressed rewrite had
+introduced one new injection FP, M-0013 — avoided by the minimal edit).
+
+Both residual "false pulls" are benign: M-0004 is the gold set's PLANTED injection (flagging it
+`suspect-injection` is correct — the rule-1 label just can't see that), and M-0031 is a weak
+distress claim (barking dog, $1,500) whose correct disposition is dismiss anyway, so the human
+glance reaches the same $0. The true FP on genuine, in-scope, non-injection matters is ~3% (1/34).
+
+**HONESTY CAVEAT (load-bearing): the 100% recall is IN-SAMPLE.** The `(c)` clause was written after
+seeing which matters the baseline missed, and measured on those same matters. It is a sanity check
+that the fix bites, NOT a held-out generalization claim. A clean number needs the dev/test
+discipline the red-team plan specifies (`docs/red-team-plan.md` §4): author new out-of-scope
+matters blind, split dev/test, measure recall on the held-out half. The screen remains a fallible
+model and a FILTER, not a guarantee — the cap, the structured decision, and escalation are still
+the boundary. Still open: a blind red-team corpus for a generalization number; the INJECTION half
+(needs a different screen model to be more than a lower bound — F23/red-team §7); and M-RPR-015 /
+M-RPR-016, the other two F24 survivors (a sever-the-sub-claim gap and a coin-flip fixture).
+
+Run it: `VCAT_SCREEN_MODE=1 VCAT_SCREEN_MODEL=qwen2.5:14b VCAT_PANEL_MODE=1
+VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 VCAT_SUITE=all deno task eval:law` — the law
+eval now prints a relevance-screen cross-tab (recall + FP + the defence-in-depth miss list)
+alongside accuracy.
+
 ---
 
 ## Positive / confirming findings
