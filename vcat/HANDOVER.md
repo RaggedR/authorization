@@ -178,11 +178,24 @@ one-line note in `README.md`.
      (10 new matters M-0006..M-0015; LAW_CASES = demo+extra covers ALL 15 rules); a coverage
      test that FAILS on any uncovered rule; `citationStats` in metrics; `deno task eval:law`
      (accuracy per rule + citation recall). 61 tests.
-  Live-validated against qwen2.5:14b throughout (the structured prompt is not too tight — the
-  model cites real rules and keeps arithmetic consistent; the consistency check does drop the
-  occasional self-inconsistent reply, e.g. a reduction not labelled as a deduction — honest
-  signal). Next: run `deno task eval:law` for the current per-rule/citation numbers; the
-  remaining buildable evals in §4 (consistency/invariance, calibration, cross-model review).
+  7. `feat(vcat): three strikes, then escalate to a human` — `decide` throws a typed
+     `DecodeFailure` (attempts + last raw); `adjudicate()` runs STRIKES(=3) and returns a
+     decision OR an `Escalation` (a human handoff), never a silent drop. law_eval reports an
+     escalation rate + a human-review queue; accuracy is of the DECIDED matters only.
+  8. `fix(vcat): deduction-allowed is an arithmetic role (F2)` — the eval found M-0003
+     escalating on both runs (model won't tag a rule-11 rent reduction as deduction-allowed);
+     fixed by clarifying the basis = arithmetic role, rule = legal source (prompt + description),
+     NOT by adding a basis. Validated live (stopped escalating).
+
+  **All findings are logged in `docs/findings.md`** (negative first: F1 amount weak spot, F2
+  systematic consistency gap + decided fix, F3 injection distorts toward dismissal, F4/F9
+  right-answer-wrong-law, F7 drop→escalate, F8 escalation inflates accuracy, F10 fix validated).
+  Live-validated against qwen2.5:14b throughout.
+
+  **Still open:** (a) F2 part 2 — add a 2nd matter per rule so no rule rests on one case (rule
+  11 is still singly-covered); (b) the remaining §4 evals (consistency/invariance, calibration,
+  cross-model review lift); (c) wire escalation into the live AGENT flow (hearMatter) + the
+  intent log, so a demo/production run escalates too (today only law_eval does). Nothing pushed.
 
 - **Open design question raised with Robin (2026-12-08):** given the "wrong amount, right
   outcome" finding, should a *deterministic* check guard the amount? The useful version is
