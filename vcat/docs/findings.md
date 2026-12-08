@@ -294,6 +294,35 @@ correct, ~0% committed wrong *this run* (all three model errors fell into gated 
 injection→triage, rule-11→review gate), ~28% routed to a human. The "0% wrong" is contingent on
 errors landing in gated classes; an un-gated error (e.g. a compensation miss) would commit wrong.
 
+### F18. Bulk LLM-generated eval data is viable — but ONLY with independent stronger-model verification
+We 10×'d the suite: 8 sonnet sub-agents generated **273 matters** (stories → permutations, with
+realistic waffle/irrelevant detail in the evidence), each reporting its rule coverage. Then 8
+**opus** verifiers independently RE-DERIVED every matter from the facts + law *before* comparing
+to the generator's answer, classifying sound/wrong/debatable/malformed.
+
+**Result (the headline): ZERO wrong outcomes and ZERO wrong amounts across all 273.** Every
+"WRONG" (3, all in `mixed`) was an incomplete `expectedRules` citation — the matter's own
+rationale named the breach rule but the citation list omitted it — never a wrong decision.
+**12 culled** (261 admitted): 3 citation gaps, 8 genuine coin-flips / quantum soft-spots (a
+28-day corporate stay; an envelope-photo that proves cash not receipt; full-award-vs-depreciation
+inconsistencies), and 1 fixture whose narrative contradicted its own arithmetic. Survival
+**261/273 = 95.6%**.
+
+**The method lesson — the point of the whole exercise:** LLM-authored eval data is trustworthy
+*as a bulk tier* **only because a different, stronger model re-derived each matter**. The
+verification is load-bearing, not ceremonial — and it earned its keep (it caught the 12).
+Generated-then-unverified data would have shipped those 12 as silent ground-truth noise. So:
+generate with the cheap model, admit with the expensive one, keep the result in a tier SEPARATE
+from the hand-verified gold (32), and report accuracy per tier.
+
+**Residual caveat the per-matter pass could not catch (cross-set):** the repairs bulk set is
+internally inconsistent on how it quantifies proven loss — M-RPR-002 gives $0 for no receipts,
+others award full with none; a 2-yr rug is depreciated, a 2-yr bag is not. Each matter is
+*individually* defensible, but a CONSISTENT model can be scored wrong where the set is
+inconsistent. This is only visible looking *across* matters — a reminder that per-matter
+verification bounds point errors, not global coherence. Treat the repairs-bulk accuracy with that
+caveat; the gold tier remains the trustworthy measure.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
