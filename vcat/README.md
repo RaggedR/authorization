@@ -45,6 +45,21 @@ VCAT_LLM_BASE_URL=http://127.0.0.1:11435/v1  VCAT_LLM_MODEL=qwen2.5:14b   # memb
 VCAT_REVIEWER_BASE_URL=...  VCAT_REVIEWER_MODEL=...                       # a DIFFERENT reviewer
 ```
 
+### Live backend — open the tunnel first
+
+The live tasks (`demo --live`, `smoke`, `experiment`) default to `qwen2.5:14b` on Kerry's
+machine (`kerry-starship`, an RTX 5070 Ti), served by Ollama and reached over an SSH tunnel.
+Direct tailnet access to port 11434 does not traverse, so the supported path is a tunnel on
+port 22. Open it before any live task (setup: `~/git/kerry/local-llm/SETUP.md`):
+
+```bash
+ssh -f -N -L 11435:127.0.0.1:11434 kerry      # localhost:11435 → kerry's 11434
+curl -sS http://127.0.0.1:11435/v1/models     # check: should list qwen2.5:14b
+```
+
+Without the tunnel, the live tasks fail to connect (the hermetic `test`, `check`, and the
+scripted `demo` need no network and run regardless).
+
 ## The agents (each a real LLM on a scoped token)
 
 | Agent | Decides | Scope | Cap |
