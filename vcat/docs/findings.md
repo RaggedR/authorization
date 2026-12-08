@@ -357,6 +357,22 @@ consistent model being scored against an inconsistent key. The gold tier remains
 (repairs there is also weak, so the weakness is real; the exact figure is noisy). The strong-rule
 numbers (bond/rent/compensation), opus-verified and internally consistent, are trustworthy.
 
+**The error breakdown reframes everything: the model WON'T DISMISS.** Exact counts: 226 correct,
+28 wrong, 7 escalated. Categorising the 28 by failure mode (not by rule) exposes one dominant bias:
+- **≈17 of 28 (~60%) are a refusal to dismiss.** 7 are out-of-scope matters it decided instead of
+  dismissing for want of jurisdiction (rule 1); ~9 are no-breach repairs matters where it ordered
+  "comply-repairs $0" (a redundant repair) when "dismiss" was right; +1 over-dismissal the other way
+  (M-JUR-0030, a valid $76,900 claim wrongly dismissed).
+- ≈5 are rule-11 over-reductions past the tolerance band (the F14 bias, mid-range only).
+- ≈6 are scattered quantum/outcome slips (repairs pay-money↔comply, a few amounts).
+
+The key realisation: **rule 1 (70%) and rule 7 (58%) are NOT two separate weaknesses — they are the
+SAME behavioural bias showing up in two columns.** When the correct disposition is "do nothing / no
+order," the model orders *something* anyway. The per-rule percentages hid this; categorising the
+errors revealed it. Highest-leverage fixes follow directly: teach the model when to dismiss, and/or
+let the relevance screen dismiss the out-of-scope matters before the model ever decides them — which
+is exactly what the screen's relevance half is for.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
