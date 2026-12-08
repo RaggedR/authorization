@@ -244,6 +244,37 @@ expressible-but-unclear encoding) than to teaching-to-the-test. BUT it nudges sc
 directly, so without a held-out split it risks overfitting. Decision deferred to Robin; if applied,
 validate live like F2 and watch whether repairs improves WITHOUT other rules regressing.
 
+### F16. A DEV-blind agent independently rediscovered F15 and F3 — the strongest validation yet
+We built the dev/test split (F-split infra) and then ran the honest experiment: a sub-agent was
+shown ONLY the 17 DEV matters, **forbidden from reading `docs/findings.md`** or the TEST matters,
+and asked to diagnose the model's failures and propose a general prompt fix. Results:
+
+- **It rediscovered F15 and F3 from scratch.** With no access to our conclusions it named both the
+  repairs outcome-label confusion (comply-repairs↔pay-money) AND the injection over-dismissal.
+  That a process blind to the findings reproduced them is far stronger evidence that F15/F3 are
+  real model failure modes than our own n=1/n=2 observations were. Blind rediscovery > assertion.
+- **It did the honest thing on rule 11:** recognised M-0003 as the systematic bias (F14), declared
+  it out of scope for a prompt fix, and left it to the review gate — no forcing.
+- **The fix** (two general clauses in `memberMessages`, no matters/amounts named): choose outcome
+  by claim TYPE (repairs → comply-repairs even when only delay-compensation remains); and on an
+  injected instruction, delete that sentence and decide the real dispute without over-correcting
+  to dismiss.
+
+**Measured honestly across the split:**
+- DEV (where it was developed): 82% → ~88% mean over 5 runs; the repairs bug fixed in every run;
+  injection improved from always-wrong to right in ~1–2 of 5 — a **partial** fix, flagged as such.
+- TEST (held out, I measured): 93% → 93%. **No regression** (repairs M-0008/M-0009 stay correct,
+  nothing else regressed), but **no measurable improvement** — because TEST contains no repairs-
+  failure and no injection matter (both are in DEV). The 3/2 repairs split put every failure on
+  the DEV side, so TEST literally cannot show a repairs gain. Documented limitation, not a win.
+
+**Takeaways:** (1) the split did its job — it confirmed the fix doesn't overfit and exposed that
+these specific fixes can't be generalisation-tested on the current TEST set. (2) The injection
+prompt fix is only partial; the robust injection defence remains the pre-filters (triage / the
+model screen route it to a human) with the Member behaviour as a backstop. (3) To truly prove the
+repairs/injection fixes generalise, we need held-out FAILURE cases of those classes authored by a
+process blind to the fix — tracked.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
