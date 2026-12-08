@@ -47,7 +47,7 @@ Result (gold, 1 run, v2+screen+panel): **committed-wrong ~0**; cost ~28% escalat
 ceiling). The three layers map onto **Lyra's co-failure bifactor** (she measures exactly this on
 AI-reviewer panels): v2 strips the shared *g* factor, the panel catches the *lineage* residual, the
 screen catches the shared-*g* KIND error both models make. See the bulletin-board note
-`vcat-panel-is-lyra-cofailure-instance` and `docs/findings.md` F19–F23.
+`vcat-panel-is-lyra-cofailure-instance` and `docs/findings.md` F19–F24.
 
 **The new frontier (what is still open):**
 - **Rule-1 out-of-scope** was NOT specifically addressed — the relevance **screen**
@@ -117,6 +117,12 @@ VCAT_SUITE=bulk    deno task eval:law              # 261 bulk (~45-90 min, out o
 VCAT_MEMBER_FORM=v2 VCAT_SUITE=gold deno task eval:law                      # v2 form (the dismiss fix)
 VCAT_PANEL_MODE=1 VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 \
   VCAT_SUITE=gold  deno task eval:law              # qwen+llama panel (escalate-on-abstention)
+
+# the capstone (gold+bulk, full stack): a MULTI-HOUR run. Use autossh so a tunnel drop does NOT
+# abort it (F24 crashed at 246/293 on a plain-ssh drop); expect ~44% escalation at bulk scale:
+autossh -M 0 -f -N -L 11435:127.0.0.1:11434 kerry
+VCAT_PANEL_MODE=1 VCAT_REVIEWER_MODEL=llama3.1:8b VCAT_MEMBER_FORM=v2 \
+  VCAT_SUITE=all   deno task eval:law
 ```
 
 Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the second panellist — point
@@ -163,4 +169,6 @@ Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the secon
 
 The one-line version: the dismiss bias is SOLVED by a layered defence — v2 form strips the shared
 bias, the panel catches lineage errors, the screen catches the shared KIND error — committed-wrong
-~0 at a ~28% escalation cost. The frontier is the rule-1 relevance screen and a stronger second model.
+~0 on gold, **1.2% at bulk scale** (F24), at a ~28–44% escalation cost. The frontier is the rule-1
+relevance screen (for the out-of-scope residual) and a stronger second model (to cut the escalation
+volume without committing lone votes).
