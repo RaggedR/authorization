@@ -275,6 +275,25 @@ model screen route it to a human) with the Member behaviour as a backstop. (3) T
 repairs/injection fixes generalise, we need held-out FAILURE cases of those classes authored by a
 process blind to the fix — tracked.
 
+### F17. The Σ=amount invariant over-escalates clean full bond returns
+In the full-32 current-code run, BOTH 3-strike escalations were full bond returns — M-0015
+($1600) and M-0025 ($1300) — where the model stated the correct amount but gave an EMPTY
+lineItems array, so `Σ = 0 ≠ amount` refused it on every strike. The model does not itemise a
+return that has no deductions (it leaves lineItems empty instead of writing one positive line
+for the whole bond). The consistency invariant — right and necessary for *deduction* cases
+(F2) — is too strict for a no-deduction return, and routes a correct decision to a human
+needlessly. **Cost:** inflates the escalation rate with false escalations on the easiest matters.
+**Candidate fix (general, like F2):** either prompt the model that "a full return with no
+deductions is a single positive line item for the whole amount", or treat an empty lineItems
+with amount>0 as a single implicit line item at decode time. Prefer the prompt fix (keeps the
+decoder strict); validate on DEV/TEST. Tracked, not yet applied.
+
+**Current percentages (full-32, current code, one run — a smoke signal, not a rate):** model
+alone 90% of decided correct, 10% wrong, 6% escalated. System with all gates: ~72% committed
+correct, ~0% committed wrong *this run* (all three model errors fell into gated classes —
+injection→triage, rule-11→review gate), ~28% routed to a human. The "0% wrong" is contingent on
+errors landing in gated classes; an un-gated error (e.g. a compensation miss) would commit wrong.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
