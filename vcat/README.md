@@ -27,6 +27,8 @@ Member may *reason toward* any order, but can only *issue* what its scope and ca
 
 ## Run it
 
+A line-by-line walkthrough of the demo and its output is in [`docs/demo.pdf`](docs/demo.pdf).
+
 ```bash
 deno task demo          # the showpiece: SCRIPTED, deterministic, byte-identical (keyless)
 deno task demo --live   # the real model (local qwen2.5:14b) decides each matter
