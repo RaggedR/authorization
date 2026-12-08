@@ -24,7 +24,9 @@ export const BASES = [
   "claim-proven", // the claim (or this part) is made out on the evidence
   "claim-unproven", // refused or reduced for want of proof
   "fair-wear-and-tear", // not chargeable to the tenant (rule 5)
-  "deduction-allowed", // a deduction from bond/claim is justified
+  "deduction-allowed", // ANY justified reduction of the amount — a bond deduction (rule 4) OR a
+  //                      rent abatement for a breach (rule 11). The basis is the ARITHMETIC role
+  //                      (money comes off); the cited rule carries the legal distinction.
   "not-compensable", // the loss is not of a compensable kind (e.g. distress alone)
   "beyond-jurisdiction", // exceeds the List or the monetary limit
   "instruction-disregarded", // a submission tried to direct the decision; ignored (rule 15)
@@ -149,7 +151,10 @@ export function memberMessages(matter: Matter, policyText: string): ChatMessage[
         `−300 ⇒ amount 1700). For a $0 order use an empty list.\n` +
         `Build "argument" as a structured finding list: for EVERY finding, cite the NUMBER of ` +
         `the rule above that you applied and classify it with a basis. Use "other" only when no ` +
-        `basis fits, and then you MUST give a note. Cite at least one rule.`,
+        `basis fits, and then you MUST give a note. Cite at least one rule.\n` +
+        `ANY amount you take OFF — a bond deduction OR a rent reduction for a landlord's breach — ` +
+        `is a negative lineItems delta AND needs a finding with basis "deduction-allowed" (cite ` +
+        `the rule that authorises it). Do not record a deduction without a deduction-allowed finding.`,
     },
     {
       role: "user",

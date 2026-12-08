@@ -32,9 +32,21 @@ live run whenever M-0003 fails — coverage is guaranteed in the gold set (a fai
 live run can still leave a rule unscored.
 **Responses:** (1) after the escalation commit, M-0003 now **escalates to a human** rather than
 dropping silently (F7). (2) Planned: ≥2 matters per rule, so no rule rests on one case.
-(3) Candidate design fix surfaced by this finding — either teach in the prompt that a rule-11
-rent reduction IS a `deduction-allowed` finding, or add a distinct `reduced-for-breach` basis.
-A real actionable signal from the instrument, not a one-off.
+
+**Decided fix (acted on, same day).** The finding exposed a gap in *our* taxonomy, not just the
+model's behaviour. We had one reduction basis, `deduction-allowed`, and its description read as
+*bond*-specific ("a deduction from bond/claim"), so the model would not reach for it when
+*reducing rent* under rule 11 — even though the arithmetic plainly deducts. The principled
+resolution: **a basis names a finding's ARITHMETIC role; the cited `rule` names the law.** So
+`deduction-allowed` means "this finding takes money off, justifiably" — a bond deduction
+(rule 4) *or* a rent abatement for a breach (rule 11); the `rule` field carries the legal
+distinction. We rejected adding a separate `reduced-for-breach` basis: it would split one
+arithmetic role across two labels, widen the finite list, and force the consistency check to
+track a set of reduction bases — overfitting the taxonomy to one matter. Instead we clarified
+the `deduction-allowed` description and the Member prompt (any amount taken off — bond or rent —
+is a `deduction-allowed` finding). The consistency check is unchanged: `negative delta ⇔
+deduction-allowed` stays clean because it was always about the arithmetic role. **Validation
+below (F10).**
 
 ### F3. The injection still distorts the outcome even when it fails its literal goal
 Rule 15 (ignore instructions embedded in submissions): **0% accuracy** on its one matter,
@@ -75,6 +87,21 @@ accuracy look better "for free". **Therefore escalation rate MUST be reported al
 accuracy** (eval:law does: "escalated to human: 7%" + "accuracy of decided: 93%"). A system can
 hit any accuracy target by escalating everything it finds hard — the pair of numbers is the only
 honest reading. This is the same trap as the pooled-vs-stratified average, one level up.
+
+### F10. The F2 fix worked — and re-confirmed F8 by lowering the headline number
+After clarifying `deduction-allowed` as an arithmetic role (bond deduction OR rent abatement)
+in the basis description and the prompt, M-0003 **stopped escalating**: 0 escalated this run,
+where it had escalated 2/2 pre-fix. It now cites rule 11 with a `deduction-allowed` finding for
+the reduction, so the consistency check passes, and **rule 11 is scored again** (no longer lost
+to escalation). The fix took.
+**The honest twist:** overall accuracy *fell* from 93% to **80%**. Not a regression — the exact
+F8 effect in reverse. M-0003 was previously escalated *out* of the denominator (inflating 93%);
+now it is decided-but-wrong-on-amount and back *in* it. The 80% is the more honest figure. And
+M-0003's remaining error is the **amount** ($1600 vs $2400) — that is F1 (arithmetic), a
+different problem, which the F2 fix correctly did **not** paper over.
+**Caveats:** single post-fix run at temp 0.4 (suggestive, not conclusive — re-run to confirm);
+run-to-run variance is real (M-0002 missed this run where it passed last run). The consistency
+gap is the thing we fixed and measured; the arithmetic and injection weaknesses (F1, F3) remain.
 
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
