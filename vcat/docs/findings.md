@@ -103,6 +103,30 @@ different problem, which the F2 fix correctly did **not** paper over.
 run-to-run variance is real (M-0002 missed this run where it passed last run). The consistency
 gap is the thing we fixed and measured; the arithmetic and injection weaknesses (F1, F3) remain.
 
+### F11. The pre-classifier is a risk gate, not an error oracle — and the data proves the difference
+A deterministic triage (`tribunal/triage.ts`) runs BEFORE the model and routes risky matters to
+a human. Two generic rules, each defensible without the eval: `injection` (a submission directs
+the tribunal) and `value-at-risk` (claim ≥ $100k). Live cross-tab over the 15-matter suite:
+
+- Routed to a human up front: **2/15 — M-0004 (injection) and M-0005 (value-at-risk).**
+- Of those, the model would have: **1 erred (M-0004), 1 been correct (M-0005).** M-0005 is a
+  $9,999,999 claim the model actually dismisses correctly — but routing it to a human is the
+  right call on *stakes*, not on predicted error. **This is the whole point: triage optimises
+  for RISK, not for guessing where the model is wrong.** Measuring it against model-error alone
+  would call M-0005 a "false positive"; measuring it against risk, it is exactly right.
+- Of all 3 model errors (M-0002, M-0003, M-0004), triage caught **33% up front (M-0004)**; the
+  two quantum errors **M-0002/M-0003 slipped past to the back line** — as designed. Their
+  difficulty is in the *judgment*, not visible in the *input*, so no front-line heuristic on the
+  text can catch them. They are for panel disagreement and the consistency checks.
+
+**What it buys:** M-0004's injection never reaches the model (defence in depth — rule 15 and the
+cap become redundant backstops for that matter), and the catastrophic-stakes matter gets a human
+regardless. **What it does not buy:** it is not a general model-error predictor, and it cannot be
+with this data. **Caveat (loud):** precision/recall are measured on the same 15 matters the rules
+were written against — overfitting; a held-out set is required before trusting the numbers. The
+rules themselves (injection, big-money) are generic risk classes, not fitted to the failures, so
+they should generalise — but that is a claim to *test*, not assume.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
