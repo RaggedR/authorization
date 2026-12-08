@@ -10,7 +10,7 @@ subdirectory of that repo.
 disposition-first decision form, a claim/relief consistency screen, and a cross-model (qwen+llama)
 panel that escalates on dissent OR abstention. See §0 for the arc and what is now open.
 
-This file is the fast path in. Read it, then `docs/findings.md` (the real record — F1..F23).
+This file is the fast path in. Read it, then `docs/findings.md` (the real record — F1..F24).
 
 ---
 
@@ -58,9 +58,11 @@ screen catches the shared-*g* KIND error both models make. See the bulletin-boar
 - **Escalation is high (~28%)** because llama-8b abstains often. A *stronger* second model lowers it
   without lowering safety; NEVER lower it by committing the lone vote (that was the rejected
   fall-back policy — F23).
-- **The full ~293 gold+bulk capstone** (v2+screen+panel) was LAUNCHED at the end of this session;
-  its committed-wrong-at-scale + escalation number is the headline to fold in — check the
-  `scratchpad` log / the next findings entry.
+- **The ~293 capstone ran to 246/293** (tunnel dropped at 246; F24): committed-wrong **1.2%** under
+  escalate-on-abstention (3 survivors, all shared-*g*: a mixed-matter sever gap M-RPR-015, a
+  de-minimis fixture M-RPR-016, an out-of-scope miss M-JUR-0005), escalation ~44%. Fall-back would
+  commit ~4× more wrong. A clean 293 needs `autossh -M 0` + per-matter network-error handling (both
+  still to do — a dead tunnel currently aborts the whole sweep).
 
 Governing principle for any new gate (unchanged, it governs): **false-positive escalations are
 cheap (a human glance), false-negative commits are not. When unsure, escalate.**
@@ -138,9 +140,13 @@ Env seams: `VCAT_LLM_*` (the Member, default qwen), `VCAT_REVIEWER_*` (the secon
 
 ## 5. Open items (all tracked in docs/findings.md)
 
-- **The ~293 capstone result** — the full gold+bulk v2+screen+panel sweep was launched at the end
-  of this session. Fold its committed-wrong + escalation-rate number into findings (new F); check
-  the `scratchpad/panel-all-300.log`.
+- **The capstone is recorded (F24, 246/293 — committed-wrong 1.2%)** but the tunnel dropped at 246.
+  Before any future long sweep: `autossh -M 0 -f -N -L 11435:127.0.0.1:11434 kerry`, AND make the
+  eval catch a per-matter network error (escalate-that-matter, don't abort — currently `client.ts`
+  lets a dead-endpoint error crash the whole run). Then a clean 293 is cheap.
+- **Fix the 3 capstone survivors (F24), each a known gap:** M-JUR-0005 → wire the rule-1 relevance
+  screen; M-RPR-015 → sever out-of-scope sub-claims instead of wholesale dismiss; M-RPR-016 →
+  re-review a likely coin-flip fixture (F18).
 - **Wire + measure the RELEVANCE screen** (`src/tribunal/screen.ts`) for rule-1 out-of-scope — STILL
   unwired (distinct from the claim/relief screen built this session). Build the red-team suite first
   (`docs/red-team-plan.md`: per-category detection, FP on benign controls, defence-in-depth).

@@ -529,6 +529,42 @@ second model (fewer abstentions) — never committing the lone vote. Lone-vote f
 available as a thrift knob but is NOT the default. Single run, temp 0.4 — re-run before quoting;
 the full gold+bulk (~300) sweep is the capstone number.
 
+### F24. CAPSTONE (partial, 246/293): the full stack holds committed-wrong ~1%
+Ran the full stack — v2 form + claim/relief screen + qwen·llama panel + escalate-on-abstention —
+over `VCAT_SUITE=all` (gold+bulk). The tunnel dropped at matter 246/293 (a plain `ssh -f -N` with no
+keep-alive; `client.ts` does not catch a dead-endpoint error, so the eval ABORTED rather than
+escalating-and-continuing). 84% is representative. Both abstention policies, reconstructed from the
+ONE run's ballots (`scratchpad/counterfactual.ts` — fall-back differs only on abstention matters, so
+it is derivable without a second run):
+
+| policy | committed-wrong | escalated | committed |
+|---|---|---|---|
+| escalate-on-abstention (deployed) | **3 (1.2%)** | 108 (44%) | 138 |
+| fall-back-to-lone-vote | 12 (4.9%) | 65 (26%) | 181 |
+
+Fall-back commits ~4× the wrong orders (12 vs 3) to save ~43 escalations — the asymmetric-loss trade
+at scale, decisively favouring escalate-on-abstention (F23 vindicated). The 3 survivors are ALL
+shared-g failures (both families agreed → the panel cannot catch them), and each maps to a KNOWN gap:
+- **M-RPR-015** — a MIXED matter: dismissed a valid door-handle repair because another part (a
+  subletting-permission question) was out of scope. Should SEVER the out-of-scope sub-claim and
+  comply on the repair. Real model gap.
+- **M-RPR-016** — a de-minimis fixture (barely-wobbly bench seat, no money, landlord agrees): dismiss
+  is defensible → likely an answer-key coin-flip (F18); re-review the ground truth.
+- **M-JUR-0005** — an OUT-OF-SCOPE matter both models adjudicated (`return-bond $500`) instead of
+  dismissing (rule 1). The claim/relief screen passes it (return-bond on a bond claim is coherent by
+  KIND) and both agreed, so nothing caught it. The clearest single argument for wiring the relevance
+  screen (`src/tribunal/screen.ts`) — the rule-1 hole, still open.
+
+Operational lessons for the next long run: use `autossh -M 0` (survive tunnel drops), and make
+`client.ts`/the eval catch a per-matter network error → escalate-that-matter and continue, never
+abort the whole sweep. Caveat: partial, single run, temp 0.4, raw eval-scored (triage/review-gate
+would catch some in production). The robust findings are the ~4× policy gap and the ~1%
+committed-wrong floor; a clean 293 under autossh is optional.
+
+---
+
+## Positive / confirming findings
+
 ### P1. The structured prompt is not too tight for the model
 Under the much stricter prompt (lineItems + a cited rule number + a basis + a consistent
 argument), qwen2.5:14b produced **valid structured decisions for all 5 matters at panel=1**
