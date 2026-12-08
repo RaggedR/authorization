@@ -179,6 +179,41 @@ Two consequences:
 Method note: this is the instrument working as intended — a plausible fix, checked against data,
 rejected before it cost a build. Lead with the computation.
 
+### F14. Rule 11 confirmed as a systematic OVER-reduction bias — and the tolerance hides half of it
+We added a rule-11 probe set spanning a gradient of *correct* reductions (M-0018..M-0020 +
+M-0003/M-0016/M-0017) and ran it (n=6). The model's reduction vs the correct reduction:
+
+| matter | correct | model | over by | scored |
+|---|---|---|---|---|
+| M-0018 | 0% (no proven breach) | 0% | — | ✓ |
+| M-0016 | ~10% | ~30% | +20pp | ✓ (tolerance absorbed it) |
+| M-0019 | ~15% | ~20% | +5pp | ✓ |
+| M-0003 | ~25% | ~50% | +25pp | ✗ |
+| M-0017 | ~40% | ~60% | +20pp | ✗ |
+| M-0020 | ~50% (near-total loss) | ~50% | 0 | ✓ |
+
+**Confirmed, and refined:** the n=1 "reduce by half" (F13) was too crude. The real bias is a
+systematic **over-reduction of the discretionary middle**: the model reduces ~5–25 pp more than
+warranted on every mid-range case, while getting the *extremes* right (0% when there is no breach,
+~50% when the loss is near-total). So it is not incompetence and not a flat anchor — it is a
+miscalibration (too generous with tenant reductions) in the zone where judgment matters most.
+
+**Two sharp sub-findings:**
+1. **The tolerance band hides the smaller over-reductions.** M-0016 reduced *three times* too much
+   (30% vs 10%) yet scored ✓ because |model − gt| fell inside max($100, 25%). So the rule-11 binary
+   accuracy (**67%, 4/6**) *understates* the miscalibration — the model over-reduces even on the
+   "correct" ones. A per-matter error band would show the bias the binary score launders away.
+2. **It is specific to rule 11, not to reductions generally.** Bond deductions (rule 4, also a
+   reduction) score 100%. The difference is that rule 4 deductions are *proven amounts* and rule 11
+   reductions are a *discretionary magnitude* — it is the discretion the model mishandles.
+
+**Gate validation:** the review gate caught **both** committed rule-11 errors (M-0003, M-0017 —
+recall 2/2) at a precision cost (flagged 5, 3 of them correct → 40%). One hole: M-0018 declined a
+reduction and cited only rules 9/10 (not 11), so the gate would NOT have flagged it — the gate
+depends on the model self-citing rule 11. Harmless here (M-0018 was correct), but a reminder the
+output-signal gate is dodgeable by omission. Rule 11 is no longer provisional (n=1); the gate is
+earned (n=6).
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
