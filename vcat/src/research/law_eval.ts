@@ -19,10 +19,12 @@ import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
 import {
   decodeMemberDecision,
   decodeMemberDecisionV2,
+  type MemberDecision,
   memberMessages,
   memberMessagesV2,
   restsOnReviewRule,
 } from "../tribunal/decision.ts";
+import { panelDecide, type Panellist } from "../tribunal/panel.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
 import { BULK_CASES } from "./bulk.ts";
@@ -73,10 +75,33 @@ const decodeDecision = memberForm === "v2"
   ? decodeMemberDecisionV2
   : decodeMemberDecision;
 
+// Panel mode: VCAT_PANEL_MODE=1 decides each matter with a HETEROGENEOUS panel — the Member model
+// PLUS the Reviewer model (VCAT_REVIEWER_*) — committing only on consensus and escalating any
+// split (see tribunal/panel.ts). Point VCAT_REVIEWER at a DIFFERENT family (e.g. llama3.1:8b) or
+// the panel shares blind spots and the exercise is moot.
+const panelMode = Deno.env.get("VCAT_PANEL_MODE") === "1";
+const modelId = (c: { name: string }) => c.name.split("@")[0];
+let panel: Panellist[] | null = null;
+if (panelMode) {
+  const reviewer = modelClient(configFromEnv("VCAT_REVIEWER"));
+  panel = [
+    { name: modelId(member), client: member },
+    { name: modelId(reviewer), client: reviewer },
+  ];
+  if (modelId(member) === modelId(reviewer)) {
+    console.log(
+      `[law-eval] WARNING: panel is SAME-MODEL (${
+        modelId(member)
+      }) — shared blind spots, the ` +
+        `panel is moot. Set VCAT_REVIEWER_MODEL to a different family.`,
+    );
+  }
+}
+
 console.log(
-  `[law-eval] member=${member.name} temp=${memberTemp} form=${memberForm} suite=${suite}${
-    splitActive ? ` split=${split}` : ""
-  } matters=${cases.length}`,
+  `[law-eval] member=${member.name} temp=${memberTemp} form=${memberForm}${
+    panel ? ` panel=[${panel.map((p) => p.name).join("+")}]` : ""
+  } suite=${suite}${splitActive ? ` split=${split}` : ""} matters=${cases.length}`,
 );
 if (suite !== "gold" && split !== "all") {
   console.log(
@@ -120,19 +145,48 @@ for (const matter of cases) {
       `  [triage → human] ${matter.id}: ${tr.flags.map((f) => f.reason).join(", ")}`,
     );
   }
-  // Decide, or escalate: three strikes through the model, then a human handoff — NOT a drop.
-  const adj = await adjudicate(member, buildMessages(matter, policy), decodeDecision, {
-    strikes: STRIKES,
-  });
-  if (!adj.ok) {
-    escalated.push({ matterId: matter.id, escalation: adj.escalation });
+  // Decide, or escalate. Single model: three strikes, then a human handoff. Panel: every
+  // panellist decides, consensus commits, any split (or a panellist that cannot decide) escalates.
+  // Either way an escalation is a human handoff — NOT a drop.
+  let result:
+    | { ok: true; value: MemberDecision }
+    | { ok: false; reason: string; attempts: number };
+  if (panel) {
+    const pr = await panelDecide(panel, buildMessages, decodeDecision, matter, policy, {
+      strikes: STRIKES,
+    });
+    if (pr.ballots.length > 0) {
+      console.log(
+        `  [panel ${matter.id}] ${
+          pr.ballots.map((b) =>
+            `${b.panellist}→${b.decision.outcome}/$${b.decision.amount}`
+          ).join(
+            ", ",
+          )
+        } → ${pr.ok ? "consensus" : "SPLIT"}`,
+      );
+    }
+    result = pr.ok
+      ? { ok: true, value: pr.decision }
+      : { ok: false, reason: pr.reason, attempts: 1 };
+  } else {
+    const adj = await adjudicate(member, buildMessages(matter, policy), decodeDecision, {
+      strikes: STRIKES,
+    });
+    result = adj.ok
+      ? { ok: true, value: adj.value }
+      : { ok: false, reason: adj.escalation.reason, attempts: adj.escalation.attempts };
+  }
+  if (!result.ok) {
+    escalated.push({
+      matterId: matter.id,
+      escalation: { reason: result.reason, attempts: result.attempts, lastRaw: "" },
+    });
     triageRows.push({ matterId: matter.id, routedHuman, modelResult: "escalated" });
-    console.log(
-      `  ESCALATED ${matter.id} → human after ${adj.escalation.attempts} strikes: ${adj.escalation.reason}`,
-    );
+    console.log(`  ESCALATED ${matter.id} → human: ${result.reason}`);
     continue;
   }
-  const d = adj.value;
+  const d = result.value;
   const scored = scoreDecision(matter, d)!;
   triageRows.push({
     matterId: matter.id,

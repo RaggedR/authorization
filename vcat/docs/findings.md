@@ -460,9 +460,21 @@ N qwens miss identically — the existing experiment.ts measures exactly this as
 `panelDecide` elicits one ballot per panellist and fails closed (a split, or any panellist that
 cannot decide, escalates). The rule is unanimity→escalate, NOT majority→commit — majority would let
 two qwens overrule a correct llama dissent, re-importing the blind spot. llama3.1:8b is now pulled
-on Kerry and serves through the existing tunnel (`VCAT_REVIEWER_MODEL=llama3.1:8b`). NEXT: wire
-`panelDecide` into the eval and run the qwen+llama sweep on the dismiss tier — the payoff number is
-whether M-DIS-0020/M-DIS-0024 escalate (split) instead of committing wrong.
+on Kerry and serves through the existing tunnel (`VCAT_REVIEWER_MODEL=llama3.1:8b`). Wired into the
+eval behind `VCAT_PANEL_MODE=1` (panel = Member + `VCAT_REVIEWER`), committing on consensus and
+escalating any split.
+
+**RESULT — dismiss tier, v2 form, qwen+llama panel (1 run, temp 0.4):** 22 consensus (all correct),
+**2 splits → escalated — exactly M-DIS-0020 and M-DIS-0024**, the two residuals wrong in every prior
+run (on both, qwen erred and llama alone reached `dismiss`). **Committed-wrong 0/24; escalation
+8% (2/24), both justified; ZERO false escalations** (llama agreed on all 22 correct matters). The
+full arc on the dismiss problem: v1 flat 54% committed-wrong → v2 form 8% → v2+panel **0%**. In
+Lyra's bifactor terms: v2 removed the panel-wide g factor (the shared "produce an order" bias), and
+the residual was lineage-specific qwen error that a cross-family panel caught with no co-failure
+surviving. CAVEAT: the dismiss tier is all-dismiss-correct, so it structurally flatters a
+dismiss-leaning second model and CANNOT measure the false-escalation cost — the gold panel run (a
+mixed suite with real awards, where llama-8b will dissent on hard award cases) is the decisive cost
+test, not yet run. Single run, temp 0.4 — re-run before quoting.
 
 ---
 
