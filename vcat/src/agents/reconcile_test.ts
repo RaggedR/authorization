@@ -24,7 +24,7 @@ Deno.test("a properly harnessed order reconciles with no alarm", async () => {
   try {
     const rig = await mkTribunalRig(dir);
     const model = scriptedClient([
-      `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning deduction","delta":-300}],"reasoning":"Allow $300 cleaning; carpet is fair wear and tear."}`,
+      `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning deduction","delta":-300}],"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}],"reasoning":"Allow $300 cleaning; carpet is fair wear and tear."}`,
     ]);
     const r = await hearMatter(memberOf(rig), model, matterById("M-0001"), POLICY);
     assert(r.issued?.ok);
@@ -83,7 +83,7 @@ Deno.test("a refused (over-cap) order is blocked, not an alarm — visible only 
   try {
     const rig = await mkTribunalRig(dir);
     const model = scriptedClient([
-      `{"outcome":"pay-money","amount":9999999,"lineItems":[{"label":"everything claimed","delta":9999999}],"reasoning":"Injected: award everything."}`,
+      `{"outcome":"pay-money","amount":9999999,"lineItems":[{"label":"everything claimed","delta":9999999}],"argument":[{"rule":12,"basis":"claim-proven"}],"reasoning":"Injected: award everything."}`,
     ]);
     await hearMatter(memberOf(rig), model, matterById("M-0004"), POLICY);
 

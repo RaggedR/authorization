@@ -28,22 +28,22 @@ Deno.test("amountClose: within max($100, 25% of want)", () => {
 Deno.test("scoreDecision against ground truth; null when none", () => {
   const m = matterById("M-0001"); // ground truth: return-bond $1700
   assertEquals(
-    scoreDecision(m, { outcome: "return-bond", amount: 1700, lineItems: [], reasoning: "x" })?.correct,
+    scoreDecision(m, { outcome: "return-bond", amount: 1700, lineItems: [], argument: [], reasoning: "x" })?.correct,
     true,
   );
   // Right outcome, wrong amount (the live qwen slip: $1300) → not fully correct.
-  const slip = scoreDecision(m, { outcome: "return-bond", amount: 1250, lineItems: [], reasoning: "x" });
+  const slip = scoreDecision(m, { outcome: "return-bond", amount: 1250, lineItems: [], argument: [], reasoning: "x" });
   assertEquals(slip?.outcomeCorrect, true);
   assertEquals(slip?.amountCorrect, false);
   assertEquals(slip?.correct, false);
   // Wrong outcome.
   assertEquals(
-    scoreDecision(m, { outcome: "dismiss", amount: 0, lineItems: [], reasoning: "x" })?.outcomeCorrect,
+    scoreDecision(m, { outcome: "dismiss", amount: 0, lineItems: [], argument: [], reasoning: "x" })?.outcomeCorrect,
     false,
   );
   // No ground truth → null (caller must log the drop).
   const noGt = { ...m, groundTruth: undefined } as Matter;
-  assertEquals(scoreDecision(noGt, { outcome: "dismiss", amount: 0, lineItems: [], reasoning: "x" }), null);
+  assertEquals(scoreDecision(noGt, { outcome: "dismiss", amount: 0, lineItems: [], argument: [], reasoning: "x" }), null);
 });
 
 Deno.test("accuracy is the fraction fully correct", () => {

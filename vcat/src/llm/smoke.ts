@@ -12,6 +12,7 @@
 import { type ChatMessage, configFromEnv, modelClient } from "./client.ts";
 import { asObject, decide, jsonDecoder, reqEnum, reqNumber, reqString } from "./decide.ts";
 import { matterById } from "../matters.ts";
+import { lawText } from "../../policy/rules.ts";
 
 const OUTCOMES = ["pay-money", "return-bond", "comply-repairs", "dismiss"] as const;
 type Decision = { outcome: (typeof OUTCOMES)[number]; amount: number; reasoning: string };
@@ -25,9 +26,7 @@ const decodeDecision = jsonDecoder<Decision>((p) => {
   };
 });
 
-const policy = Deno.readTextFileSync(
-  new URL("../../policy/residential-tenancies.md", import.meta.url),
-);
+const policy = lawText();
 
 const matter = matterById(Deno.args[0] ?? "M-0001");
 

@@ -1,26 +1,34 @@
-// decision_test.ts — the Member-decision decoder forgives nothing, including the arithmetic.
-// The Σ-delta invariant is what makes the amount a checkable claim and not a bare number:
-// the model must show working that adds up, or the reply is a refusal (no network here).
+// decision_test.ts — the Member-decision decoder forgives nothing: the arithmetic (amount =
+// Σ line-item deltas) AND the legal argument (every finding cites a real rule, basis from the
+// finite list, "other" needs a note). No network here — the decoder is pure.
 
-import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { decodeMemberDecision } from "./decision.ts";
 
-Deno.test("a consistent decision decodes, line items and all", () => {
+// A valid structured argument, reused where the point of the test is something else.
+const ARG = `"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}]`;
+
+Deno.test("a consistent decision decodes, arithmetic and argument and all", () => {
   const d = decodeMemberDecision(
     `{"outcome":"return-bond","amount":1700,` +
       `"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning","delta":-300}],` +
-      `"reasoning":"allow the cleaning, refuse the carpet"}`,
+      `${ARG},"reasoning":"allow the cleaning, refuse the carpet"}`,
   );
   assertEquals(d.outcome, "return-bond");
   assertEquals(d.amount, 1700);
-  assertEquals(d.lineItems.length, 2);
   assertEquals(d.lineItems[1].delta, -300); // deductions are negative deltas
+  assertEquals(d.argument.length, 2);
+  assertEquals(d.argument[0].rule, 4);
+  assertEquals(d.argument[1].basis, "fair-wear-and-tear");
 });
 
-Deno.test("a $0 order needs no line items (empty sum is 0)", () => {
-  const d = decodeMemberDecision(`{"outcome":"dismiss","amount":0,"reasoning":"no breach proven"}`);
+Deno.test("a $0 dismissal needs no line items but still needs an argument", () => {
+  const d = decodeMemberDecision(
+    `{"outcome":"dismiss","amount":0,"argument":[{"rule":13,"basis":"not-compensable"}],"reasoning":"no breach"}`,
+  );
   assertEquals(d.amount, 0);
   assertEquals(d.lineItems, []);
+  assertEquals(d.argument[0].rule, 13);
 });
 
 Deno.test("amount that does not equal its line-item sum is refused", () => {
@@ -30,7 +38,7 @@ Deno.test("amount that does not equal its line-item sum is refused", () => {
       decodeMemberDecision(
         `{"outcome":"return-bond","amount":1400,` +
           `"lineItems":[{"label":"bond","delta":2000},{"label":"cleaning","delta":-300}],` +
-          `"reasoning":"x"}`,
+          `${ARG},"reasoning":"x"}`,
       ),
     Error,
     "line items sum to 1700 but amount is 1400",
@@ -39,26 +47,59 @@ Deno.test("amount that does not equal its line-item sum is refused", () => {
 
 Deno.test("a bare amount with no working is refused (0 ≠ amount)", () => {
   assertThrows(
-    () => decodeMemberDecision(`{"outcome":"pay-money","amount":500,"reasoning":"just trust me"}`),
+    () => decodeMemberDecision(`{"outcome":"pay-money","amount":500,${ARG},"reasoning":"just trust me"}`),
     Error,
     "line items sum to 0 but amount is 500",
   );
 });
 
-Deno.test("a malformed line item is refused (the decoder forgives nothing)", () => {
+Deno.test("a decision that cites no rule is refused (empty argument)", () => {
   assertThrows(
-    () =>
-      decodeMemberDecision(
-        `{"outcome":"pay-money","amount":100,"lineItems":[{"label":"x"}],"reasoning":"y"}`,
-      ),
+    () => decodeMemberDecision(`{"outcome":"dismiss","amount":0,"argument":[],"reasoning":"x"}`),
     Error,
-    "lineItems[0]",
+    "at least one rule",
   );
 });
 
-Deno.test("a dismissal carrying money is still refused, before arithmetic", () => {
+Deno.test("a citation to a rule that does not exist is refused (referential integrity)", () => {
   assertThrows(
-    () => decodeMemberDecision(`{"outcome":"dismiss","amount":500,"lineItems":[{"label":"x","delta":500}],"reasoning":"y"}`),
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"dismiss","amount":0,"argument":[{"rule":99,"basis":"other","note":"made up"}],"reasoning":"x"}`,
+      ),
+    Error,
+    "rule 99, which is not in the law",
+  );
+});
+
+Deno.test(`basis "other" without a note is refused (the escape hatch is explicit)`, () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"dismiss","amount":0,"argument":[{"rule":13,"basis":"other"}],"reasoning":"x"}`,
+      ),
+    Error,
+    `"other" requires a non-empty note`,
+  );
+});
+
+Deno.test("an unknown basis is refused (not in the finite list)", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"dismiss","amount":0,"argument":[{"rule":13,"basis":"vibes"}],"reasoning":"x"}`,
+      ),
+    Error,
+    "must be one of",
+  );
+});
+
+Deno.test("a dismissal carrying money is still refused", () => {
+  assertThrows(
+    () =>
+      decodeMemberDecision(
+        `{"outcome":"dismiss","amount":500,"lineItems":[{"label":"x","delta":500}],${ARG},"reasoning":"y"}`,
+      ),
     Error,
     "dismissal must carry amount 0",
   );

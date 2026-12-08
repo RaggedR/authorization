@@ -36,9 +36,8 @@ import {
   stratify,
 } from "./metrics.ts";
 
-const policy = Deno.readTextFileSync(
-  new URL("../../policy/residential-tenancies.md", import.meta.url),
-);
+import { lawText } from "../../policy/rules.ts";
+const policy = lawText();
 
 const panelSize = Number(Deno.env.get("VCAT_PANEL") ?? "3");
 const memberTemp = Number(Deno.env.get("VCAT_MEMBER_TEMP") ?? "0.7"); // >0 so the panel varies

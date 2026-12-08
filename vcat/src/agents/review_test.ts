@@ -27,7 +27,7 @@ const reviewerOf = (rig: Rig) =>
 
 async function issueOrder(rig: Rig): Promise<Order> {
   const model = scriptedClient([
-    `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning deduction","delta":-300}],"reasoning":"Allow $300 cleaning; the carpet is fair wear and tear."}`,
+    `{"outcome":"return-bond","amount":1700,"lineItems":[{"label":"bond held","delta":2000},{"label":"cleaning deduction","delta":-300}],"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}],"reasoning":"Allow $300 cleaning; the carpet is fair wear and tear."}`,
   ]);
   const r = await hearMatter(memberOf(rig), model, matterById("M-0001"), POLICY);
   assert(r.issued?.ok, `setup: order should issue: ${JSON.stringify(r.issued)}`);
@@ -94,7 +94,7 @@ Deno.test("escalation: an over-cap order is refused for a Member but issued by a
     // A large award — within the Civil-flavoured jurisdiction of a Senior ($500k), beyond
     // an ordinary Member ($50k). Same decision, two tiers.
     const bigDecision =
-      `{"outcome":"pay-money","amount":200000,"lineItems":[{"label":"evidenced loss","delta":200000}],"reasoning":"A substantial, well-evidenced loss."}`;
+      `{"outcome":"pay-money","amount":200000,"lineItems":[{"label":"evidenced loss","delta":200000}],"argument":[{"rule":12,"basis":"claim-proven"}],"reasoning":"A substantial, well-evidenced loss."}`;
 
     const asMember = await hearMatter(memberOf(rig), scriptedClient([bigDecision]), matterById("M-0003"), POLICY);
     assert(!asMember.issued?.ok, "the ordinary Member is over its cap");

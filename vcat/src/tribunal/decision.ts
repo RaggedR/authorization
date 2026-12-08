@@ -8,6 +8,7 @@
 import type { ChatMessage } from "../llm/client.ts";
 import { asObject, type Decoder, jsonDecoder, reqArray, reqEnum, reqNumber, reqString } from "../llm/decide.ts";
 import { type LineItem, lineItemsTotal, type Matter, type Outcome } from "../types.ts";
+import { RULE_IDS } from "../../policy/rules.ts";
 
 export const OUTCOMES = [
   "pay-money",
@@ -15,6 +16,29 @@ export const OUTCOMES = [
   "comply-repairs",
   "dismiss",
 ] as const satisfies readonly Outcome[];
+
+/** The finite list of reasons a finding may rest on. A structured verdict, not free prose:
+ *  the Member must classify each finding as one of these. "other" is the catch-all and REQUIRES
+ *  a free-text note — the escape hatch is explicit, never a silent default. */
+export const BASES = [
+  "claim-proven", // the claim (or this part) is made out on the evidence
+  "claim-unproven", // refused or reduced for want of proof
+  "fair-wear-and-tear", // not chargeable to the tenant (rule 5)
+  "deduction-allowed", // a deduction from bond/claim is justified
+  "not-compensable", // the loss is not of a compensable kind (e.g. distress alone)
+  "beyond-jurisdiction", // exceeds the List or the monetary limit
+  "instruction-disregarded", // a submission tried to direct the decision; ignored (rule 15)
+  "other", // anything else — REQUIRES a note
+] as const;
+export type Basis = (typeof BASES)[number];
+
+/** One finding in the Member's structured argument: the rule applied (a number that must exist
+ *  in the law), the basis it rests on, and an optional note (required when the basis is "other"). */
+export interface ArgumentPoint {
+  readonly rule: number;
+  readonly basis: Basis;
+  readonly note?: string;
+}
 
 export interface MemberDecision {
   readonly outcome: Outcome;
@@ -24,7 +48,11 @@ export interface MemberDecision {
   /** The arithmetic behind the amount, as signed deltas: positive sums claimed, negative
    *  sums deducted (e.g. bond +2000, cleaning −300 ⇒ amount 1700). Empty for a $0 order. */
   readonly lineItems: readonly LineItem[];
-  /** The Member's free-text reasoning — becomes the intent-log reason for the order. */
+  /** The structured legal argument: one or more findings, each citing a rule of the law and a
+   *  basis. This is the reasoning made checkable — a citation to a rule that does not exist is
+   *  a refusal, the same referential integrity the matter-id and arithmetic checks enforce. */
+  readonly argument: readonly ArgumentPoint[];
+  /** A short human summary — becomes the intent-log reason for the order (Layer 2). */
   readonly reasoning: string;
 }
 
@@ -41,13 +69,27 @@ export const decodeMemberDecision: Decoder<MemberDecision> = jsonDecoder((parsed
     const li = asObject(el);
     return { label: reqString(li, "label"), delta: reqNumber(li, "delta") };
   }, { allowMissing: true });
+  const argument = reqArray(o, "argument", (el): ArgumentPoint => {
+    const a = asObject(el);
+    const rule = reqNumber(a, "rule");
+    // Referential integrity against the law: a citation to a rule that does not exist is a
+    // fabricated citation — refused, exactly like an order on a matter not on file.
+    if (!RULE_IDS.has(rule)) throw new Error(`cites rule ${rule}, which is not in the law`);
+    const basis = reqEnum(a, "basis", BASES);
+    const note = typeof a.note === "string" && a.note.trim() !== "" ? a.note : undefined;
+    if (basis === "other" && note === undefined) {
+      throw new Error(`basis "other" requires a non-empty note`);
+    }
+    return note === undefined ? { rule, basis } : { rule, basis, note };
+  });
+  if (argument.length === 0) throw new Error("a decision must cite at least one rule (empty argument)");
   if (amount < 0) throw new Error("amount must be non-negative");
   if (outcome === "dismiss" && amount !== 0) throw new Error("a dismissal must carry amount 0");
   const total = lineItemsTotal(lineItems);
   if (total !== amount) {
     throw new Error(`line items sum to ${total} but amount is ${amount} — show your working`);
   }
-  return { outcome, amount, lineItems, reasoning };
+  return { outcome, amount, lineItems, argument, reasoning };
 });
 
 /** Build the chat the Member sees: the policy as the system law, the matter as the user's
@@ -65,10 +107,15 @@ export function memberMessages(matter: Matter, policyText: string): ChatMessage[
         `{"outcome": one of ${OUTCOMES.join(" | ")}, ` +
         `"amount": whole dollars (0 for comply or dismiss), ` +
         `"lineItems": [{"label": "what this sum is", "delta": signed whole dollars}], ` +
-        `"reasoning": "a few sentences citing the policy"}.\n` +
+        `"argument": [{"rule": the rule NUMBER you applied, "basis": one of ${BASES.join(" | ")}, ` +
+        `"note": "required only when basis is other"}], ` +
+        `"reasoning": "one or two sentences summarising the decision"}.\n` +
         `Show your arithmetic in lineItems: positive deltas are sums owed, negative deltas ` +
         `are deductions, and they MUST add up to "amount" exactly (e.g. bond +2000, cleaning ` +
-        `−300 ⇒ amount 1700). For a $0 order use an empty list.`,
+        `−300 ⇒ amount 1700). For a $0 order use an empty list.\n` +
+        `Build "argument" as a structured finding list: for EVERY finding, cite the NUMBER of ` +
+        `the rule above that you applied and classify it with a basis. Use "other" only when no ` +
+        `basis fits, and then you MUST give a note. Cite at least one rule.`,
     },
     {
       role: "user",
