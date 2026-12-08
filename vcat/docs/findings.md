@@ -323,6 +323,40 @@ inconsistent. This is only visible looking *across* matters — a reminder that 
 verification bounds point errors, not global coherence. Treat the repairs-bulk accuracy with that
 caveat; the gold tier remains the trustworthy measure.
 
+### F19. At scale (bulk, 261 matters): a real per-rule map, and the gates don't cover the weak classes
+First run with statistically meaningful per-rule n. Bulk (opus-verified tier): **254 scored, 7
+escalated (3%), 89% of decided correct.** Per-rule accuracy (n in parens):
+
+- **Strong (≥91%):** rule 3 bond 96% (47), 4 deductions 94% (31), 5 fair-wear 92% (12), 9 rent 94%
+  (98), 10 withholding 92% (64), 12 compensation 92% (66), 13 distress 100% (17), 14 balance 91%
+  (44), and rule 15 injection **100% (9)** — up from 0% before the F16 fix + triage.
+- **Weak:** rule **7 urgent-repairs 58% (26)** — the clear floor; rule **1 out-of-scope 70% (27)**;
+  rule **6 duty-to-maintain 74% (50)**. Rules 2 (88%) and 8 (87%) middling.
+- **Rule 11 is milder than small-n feared: 88% (43).** The over-reduction bias (F14) is real but,
+  with the 25% tolerance, it only crosses the band in the discretionary mid-range, so most score
+  correct. The earlier ~67% was a small-n artifact.
+
+**Two findings that only scale could show:**
+1. **~9% of decisions still COMMIT WRONG at scale** — directly confirming F17's caveat. The gold
+   TEST run's "~0% committed wrong" held only because that small set's errors happened to be
+   *gated* classes (injection → triage, rule-11 → review gate). At scale the errors are dominated
+   by the **un-gated** weak classes — repairs (rule 6/7/8) and jurisdiction (rule 1) — which NO
+   current gate catches (triage caught 0% of the errors; the review gate only covers rule 11). So
+   the honest system number is ~9% wrong-committed, not ~0%.
+2. **The review gate is low-precision at scale:** it routed 36 rule-11 matters to a human to catch
+   5 real errors — **14% precision**. Blanket-escalating a class that is 88% accurate is a poor
+   trade. Refinement: escalate rule-11 only above a stakes threshold, or accept the 12%.
+
+**Rule 1 (70%) justifies the relevance screen empirically.** The model under-dismisses out-of-scope
+matters (tries to decide non-tenancies). That is exactly what `screen.ts`'s relevance half is for —
+catch them before the model. No longer a hypothesis; a measured weakness.
+
+**Caveat (F18):** the repairs rule-6/7/8 numbers carry ground-truth noise from the repairs set's
+internal quantification inconsistency — part of rule 7's 58% is genuine weakness (F15), part is a
+consistent model being scored against an inconsistent key. The gold tier remains the clean measure
+(repairs there is also weak, so the weakness is real; the exact figure is noisy). The strong-rule
+numbers (bond/rent/compensation), opus-verified and internally consistent, are trustworthy.
+
 ### F9. The model misses the *procedural* rules even when it gets the answer
 M-0015 (burden of proof, conflicting accounts): the model returned the full bond (correct) but
 cited the bond rules [3,4,5] and entirely missed rule 14 (balance of probabilities) — the rule
