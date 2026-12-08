@@ -16,7 +16,7 @@
 
 import { configFromEnv, modelClient } from "../llm/client.ts";
 import { adjudicate, type Escalation, STRIKES } from "../llm/decide.ts";
-import { decodeMemberDecision, memberMessages } from "../tribunal/decision.ts";
+import { decodeMemberDecision, memberMessages, restsOnReviewRule } from "../tribunal/decision.ts";
 import { triage } from "../tribunal/triage.ts";
 import { LAW_CASES } from "./law-cases.ts";
 import { lawText, RULES } from "../../policy/rules.ts";
@@ -44,6 +44,8 @@ const escalated: { matterId: string; escalation: Escalation }[] = [];
 // model ACTUALLY fare? Measured on the same set the rules were designed against — read with the
 // overfitting caveat below, and against a held-out set before trusting the precision/recall.
 const triageRows: { matterId: string; routedHuman: boolean; modelResult: "correct" | "wrong" | "escalated" }[] = [];
+// Post-decision review gate: decisions that rest on a known-weak rule (routed to a human).
+const reviewGated: { matterId: string; rule: number; correct: boolean }[] = [];
 let noGroundTruth = 0;
 
 for (const matter of LAW_CASES) {
@@ -75,6 +77,13 @@ for (const matter of LAW_CASES) {
   const d = adj.value;
   const scored = scoreDecision(matter, d)!;
   triageRows.push({ matterId: matter.id, routedHuman, modelResult: scored.correct ? "correct" : "wrong" });
+  // Post-decision review gate: the decision passed every check, but it RESTS on a rule the model
+  // is known-unreliable on (rule 11). In production it would route to a human; here we still score
+  // it to measure whether the gate catches a real error.
+  const reviewRule = restsOnReviewRule(d);
+  if (reviewRule !== null) {
+    reviewGated.push({ matterId: matter.id, rule: reviewRule, correct: scored.correct });
+  }
   overall.push(scored);
   for (const r of gt.expectedRules) byRule.push({ key: String(r), scored });
   const cited = d.argument.map((a) => a.rule);
@@ -105,6 +114,12 @@ console.log(`\npre-classifier (triage BEFORE the model):`);
 console.log(`  routed to a human up front:  ${routed.length}/${triageRows.length}  [${routed.map((r) => r.matterId).join(", ") || "none"}]`);
 console.log(`  of those, model would have:  ${routedErred.length} erred, ${routed.length - routedErred.length} been correct  (triage is a RISK gate, not an error oracle — it flags a $10M claim even if the model would get it right)`);
 console.log(`  of all model errors, triage caught ${(triageRecall * 100).toFixed(0)}% up front; left to the back line: [${missed.map((r) => r.matterId).join(", ") || "none"}]`);
+
+// Post-decision review gate — the back-line for a known-weak JUDGMENT class (not visible in input).
+const gatedWrong = reviewGated.filter((r) => !r.correct);
+console.log(`\nreview gate (rests on a known-weak rule, routed to a human AFTER deciding):`);
+console.log(`  flagged for human: ${reviewGated.length}/${overall.length}  [${reviewGated.map((r) => `${r.matterId}(rule ${r.rule})`).join(", ") || "none"}]`);
+console.log(`  of those, model was wrong on ${gatedWrong.length} — the systematic-bias errors this gate exists to catch [${gatedWrong.map((r) => r.matterId).join(", ") || "none"}]`);
 console.log(`\naccuracy by rule (the point of law each matter turns on):`);
 for (const s of stratify(byRule, ruleOrder)) {
   const title = RULES.find((r) => String(r.id) === s.key)?.title ?? "?";

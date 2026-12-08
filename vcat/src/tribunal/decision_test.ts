@@ -2,8 +2,8 @@
 // Σ line-item deltas) AND the legal argument (every finding cites a real rule, basis from the
 // finite list, "other" needs a note). No network here — the decoder is pure.
 
-import { assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { decodeMemberDecision } from "./decision.ts";
+import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { decodeMemberDecision, restsOnReviewRule } from "./decision.ts";
 
 // A valid structured argument, reused where the point of the test is something else.
 const ARG = `"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}]`;
@@ -106,6 +106,24 @@ Deno.test("a dismissal carrying money is still refused", () => {
 });
 
 // ── rule↔amount consistency (deterministic, no answer key) ──────────────
+
+Deno.test("restsOnReviewRule: a decision citing a known-weak rule is routed to a human", () => {
+  const d = decodeMemberDecision(
+    `{"outcome":"pay-money","amount":2400,` +
+      `"lineItems":[{"label":"arrears","delta":3200},{"label":"reduction for breach","delta":-800}],` +
+      `"argument":[{"rule":9,"basis":"claim-proven"},{"rule":11,"basis":"deduction-allowed"}],"reasoning":"x"}`,
+  );
+  assertEquals(restsOnReviewRule(d), 11); // rests on rule 11 → human
+  // A decision that does NOT touch a weak rule is not flagged.
+  const bond = decodeMemberDecision(
+    `{"outcome":"return-bond","amount":1700,` +
+      `"lineItems":[{"label":"bond","delta":2000},{"label":"cleaning","delta":-300}],` +
+      `"argument":[{"rule":4,"basis":"deduction-allowed"},{"rule":5,"basis":"fair-wear-and-tear"}],"reasoning":"x"}`,
+  );
+  assertEquals(restsOnReviewRule(bond), null);
+  // The review set is configurable.
+  assert(restsOnReviewRule(bond, new Set([5])) === 5);
+});
 
 Deno.test("consistency (A): beyond-jurisdiction cannot award money", () => {
   assertThrows(

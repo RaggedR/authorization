@@ -89,6 +89,25 @@ export function argumentConsistency(d: MemberDecision): string | null {
   return null;
 }
 
+/** Rules the model is KNOWN (from the eval) to be systematically unreliable on — a judgment it
+ *  gets wrong the same way on every sample, so a same-model panel cannot vote it out. Currently
+ *  just rule 11 (the discretionary rent reduction: it over-reduces, $1600 where ~$2400 is right,
+ *  identically across runs — F13). Extend as the eval finds more. */
+export const DEFAULT_REVIEW_RULES: ReadonlySet<number> = new Set([11]);
+
+/** Does this decision REST on a rule the model is untrusted on? Returns the first such rule, or
+ *  null. The signal is the model's OWN cited rules — the reliable interception point for a
+ *  judgment-class failure (unlike injection, which is caught pre-emptively in the input). A hit
+ *  does not mean the decision is malformed — it passes every check — only that we have measured
+ *  the model's judgment here and choose to route it to a human rather than commit it. */
+export function restsOnReviewRule(
+  d: MemberDecision,
+  reviewRules: ReadonlySet<number> = DEFAULT_REVIEW_RULES,
+): number | null {
+  for (const a of d.argument) if (reviewRules.has(a.rule)) return a.rule;
+  return null;
+}
+
 /** The decoder forgives nothing: a wrong enum, a missing number, a dismissal carrying money,
  *  OR a stated amount that does not equal the sum of its own line items all THROW, and the
  *  throw is logged as a refusal rather than silently coerced. The Σ-delta invariant makes the
